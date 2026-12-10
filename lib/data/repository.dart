@@ -51,6 +51,35 @@ class RoutineSummaryData {
   int get exerciseCount => exerciseNames.length;
 }
 
+/// Best completed working set for one exact rep count; see
+/// [GymRepository.getBestSetsByReps].
+class BestSetByReps {
+  const BestSetByReps({
+    required this.reps,
+    required this.weight,
+    required this.e1rm,
+  });
+
+  final int reps;
+  final double weight;
+  final double e1rm;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BestSetByReps &&
+          reps == other.reps &&
+          weight == other.weight &&
+          e1rm == other.e1rm;
+
+  @override
+  int get hashCode => Object.hash(reps, weight, e1rm);
+
+  @override
+  String toString() =>
+      'BestSetByReps(reps: $reps, weight: $weight, e1rm: $e1rm)';
+}
+
 class GymRepository {
   GymRepository(this.db);
 
@@ -205,6 +234,7 @@ class GymRepository {
       repMin: row.repMin,
       repMax: row.repMax,
       restSeconds: row.restSeconds,
+      supersetGroup: row.supersetGroup,
     );
   }
 
@@ -233,6 +263,7 @@ class GymRepository {
       equipment: EquipmentType.fromName(row.equipment),
       rirTarget: row.rirTarget,
       whyJson: row.whyJson,
+      supersetGroup: row.supersetGroup,
     );
   }
 
@@ -740,6 +771,45 @@ class GymRepository {
     return result;
   }
 
+  /// Latest completed session per muscle group, from completed
+  /// non-warmup sets. One join (setLogs ⋈ sessionExercises ⋈ exercises ⋈
+  /// workoutSessions), grouped by muscle group in Dart.
+  Future<Map<String, DateTime>> getMuscleLastTrained() async {
+    final query =
+        db.select(db.setLogs).join([
+          innerJoin(
+            db.sessionExercises,
+            db.sessionExercises.id.equalsExp(db.setLogs.sessionExerciseId),
+          ),
+          innerJoin(
+            db.exercises,
+            db.exercises.id.equalsExp(db.sessionExercises.exerciseId),
+          ),
+          innerJoin(
+            db.workoutSessions,
+            db.workoutSessions.id.equalsExp(db.sessionExercises.sessionId),
+          ),
+        ])..where(
+          db.setLogs.completed.equals(true) &
+              db.setLogs.isWarmup.equals(false) &
+              db.workoutSessions.completedAt.isNotNull(),
+        );
+    final rows = await query.get();
+    final result = <String, DateTime>{};
+    for (final row in rows) {
+      final exercise = row.readTable(db.exercises);
+      final muscleGroup = exercise.muscleGroup.trim();
+      if (muscleGroup.isEmpty) continue;
+      final completedAt = row.readTable(db.workoutSessions).completedAt;
+      if (completedAt == null) continue;
+      final existing = result[muscleGroup];
+      if (existing == null || completedAt.isAfter(existing)) {
+        result[muscleGroup] = completedAt;
+      }
+    }
+    return result;
+  }
+
   Future<int> addExerciseToRoutine(
     int routineId,
     int exerciseId, {
@@ -771,12 +841,18 @@ class GymRepository {
         );
   }
 
+  static const Object _supersetUnset = Object();
+
+  /// Updates a routine exercise row. [supersetGroup] is tri-state via the
+  /// [_supersetUnset] sentinel: omit it to keep the current pairing, pass
+  /// an int to (re)pair, or pass null to clear the pairing.
   Future<void> updateRoutineExercise(
     int id, {
     required int sets,
     required int repMin,
     required int repMax,
     required int restSeconds,
+    Object? supersetGroup = _supersetUnset,
   }) async {
     await (db.update(
       db.routineExercises,
@@ -786,6 +862,9 @@ class GymRepository {
         repMin: Value(repMin),
         repMax: Value(repMax),
         restSeconds: Value(restSeconds),
+        supersetGroup: supersetGroup == _supersetUnset
+            ? const Value.absent()
+            : Value(supersetGroup as int?),
       ),
     );
   }
@@ -1202,6 +1281,7 @@ class GymRepository {
                   item.nextRirs.isEmpty ? 2 : item.nextRirs.first,
                 ),
                 whyJson: Value(item.whyJson),
+                supersetGroup: Value(routineExercise.supersetGroup),
               ),
             );
 
@@ -1269,6 +1349,73 @@ class GymRepository {
         completedAt: completed ? Value(now) : const Value(null),
       ),
     );
+  }
+
+  /// Inserts a 40%/60%/80% warmup ramp before the working sets of
+  /// [sessionExerciseId]. Idempotent (no-op when a warmup already exists),
+  /// and a no-op without a positive working target weight.
+  Future<void> addWarmupRamp(int sessionExerciseId) async {
+    final inventory = await getInventory();
+    await db.transaction(() async {
+      final sessionExercise =
+          await (db.select(db.sessionExercises)
+                ..where((table) => table.id.equals(sessionExerciseId)))
+              .getSingleOrNull();
+      if (sessionExercise == null) return;
+      final setRows =
+          await (db.select(db.setLogs)
+                ..where(
+                  (table) => table.sessionExerciseId.equals(sessionExerciseId),
+                )
+                ..orderBy([(table) => OrderingTerm.asc(table.setNumber)]))
+              .get();
+      if (setRows.any((row) => row.isWarmup)) return;
+      final workingRows = setRows.where((row) => !row.isWarmup).toList();
+      final firstWorking = workingRows.isEmpty ? null : workingRows.first;
+      final weight = firstWorking?.targetWeight;
+      if (firstWorking == null || weight == null || weight <= 0) return;
+
+      final ladder = inventory.ladderFor(
+        EquipmentType.fromName(sessionExercise.equipment),
+      );
+      const fractions = [0.4, 0.6, 0.8];
+      const reps = [8, 5, 3];
+      final keptWeights = <double>[];
+      final keptReps = <int>[];
+      for (var i = 0; i < fractions.length; i++) {
+        final normalized = ladder.normalizeLoad(weight * fractions[i]);
+        if (normalized == null || normalized <= 0) continue;
+        if (keptWeights.isNotEmpty && keptWeights.last == normalized) {
+          continue;
+        }
+        keptWeights.add(normalized);
+        keptReps.add(reps[i]);
+      }
+      final k = keptWeights.length;
+      if (k == 0) return;
+
+      final targetRir = (firstWorking.targetRir + 2).clamp(0, 6).toInt();
+      for (final row in setRows) {
+        await (db.update(db.setLogs)..where((table) => table.id.equals(row.id)))
+            .write(SetLogsCompanion(setNumber: Value(row.setNumber + k)));
+      }
+      for (var i = 0; i < k; i++) {
+        await db
+            .into(db.setLogs)
+            .insert(
+              SetLogsCompanion.insert(
+                sessionExerciseId: sessionExerciseId,
+                setNumber: i + 1,
+                targetWeight: Value(keptWeights[i]),
+                targetReps: keptReps[i],
+                targetRir: Value(targetRir),
+                originalTargetReps: Value(keptReps[i]),
+                originalTargetRir: Value(targetRir),
+                isWarmup: const Value(true),
+              ),
+            );
+      }
+    });
   }
 
   Future<void> finishWorkout(int sessionId) async {
@@ -1915,6 +2062,60 @@ class GymRepository {
       bestEstimated1Rm: best1Rm,
       bestVolume: bestVolume,
     );
+  }
+
+  /// Best completed non-warmup set per exact rep count (1..15) for
+  /// [exerciseId]: max actual weight, ties broken by max RIR-adjusted e1RM.
+  Future<List<BestSetByReps>> getBestSetsByReps(int exerciseId) async {
+    final query =
+        db.select(db.setLogs).join([
+          innerJoin(
+            db.sessionExercises,
+            db.sessionExercises.id.equalsExp(db.setLogs.sessionExerciseId),
+          ),
+          innerJoin(
+            db.workoutSessions,
+            db.workoutSessions.id.equalsExp(db.sessionExercises.sessionId),
+          ),
+        ])..where(
+          db.sessionExercises.exerciseId.equals(exerciseId) &
+              db.setLogs.completed.equals(true) &
+              db.setLogs.isWarmup.equals(false) &
+              db.workoutSessions.completedAt.isNotNull(),
+        );
+    final rows = await query.get();
+    final bestByReps = <int, BestSetByReps>{};
+    for (final row in rows) {
+      final set = row.readTable(db.setLogs);
+      final weight = set.actualWeight;
+      final reps = set.actualReps;
+      if (weight == null ||
+          !weight.isFinite ||
+          weight < 0 ||
+          reps == null ||
+          reps < 1 ||
+          reps > 15) {
+        continue;
+      }
+      final e1rm = rirAdjustedE1Rm(
+        weight: weight,
+        reps: reps,
+        rir: set.actualRir ?? 0,
+      );
+      final existing = bestByReps[reps];
+      if (existing == null ||
+          weight > existing.weight ||
+          (weight == existing.weight && e1rm > existing.e1rm)) {
+        bestByReps[reps] = BestSetByReps(
+          reps: reps,
+          weight: weight,
+          e1rm: e1rm,
+        );
+      }
+    }
+    final result = bestByReps.values.toList()
+      ..sort((a, b) => a.reps.compareTo(b.reps));
+    return result;
   }
 }
 

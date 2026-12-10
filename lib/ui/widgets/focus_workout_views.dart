@@ -114,6 +114,7 @@ class FocusHero extends StatelessWidget {
     this.deltaLabel,
     this.plateCue,
     this.hasWarnings = false,
+    this.isPr = false,
   });
 
   final EquipmentType equipment;
@@ -127,6 +128,7 @@ class FocusHero extends StatelessWidget {
   final String? deltaLabel;
   final String? plateCue;
   final bool hasWarnings;
+  final bool isPr;
 
   String get _weightText {
     if (equipment == EquipmentType.bodyweight) {
@@ -229,6 +231,45 @@ class FocusHero extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     RirBadge(rir: rir),
+                    if (isPr) ...[
+                      const SizedBox(width: 6),
+                      Semantics(
+                        label: 'Personal record',
+                        excludeSemantics: true,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: scheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                PhosphorIconsRegular.trophy,
+                                size: 11,
+                                color: scheme.onPrimaryContainer,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                'PR',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: scheme.onPrimaryContainer,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -355,6 +396,7 @@ class FocusSetTable extends StatelessWidget {
     this.currentWeight,
     this.currentReps,
     this.currentRir,
+    this.previousSets = const <SetLog>[],
   });
 
   final EquipmentType equipment;
@@ -364,6 +406,7 @@ class FocusSetTable extends StatelessWidget {
   final double? currentWeight;
   final int? currentReps;
   final int? currentRir;
+  final List<SetLog> previousSets;
 
   String _load(double? weight, int reps) {
     final load = weight == null ? '—' : formatWeight(weight);
@@ -443,6 +486,9 @@ class FocusSetTable extends StatelessWidget {
               currentReps: currentReps,
               currentRir: currentRir,
               loadText: _load,
+              previousSet: index < previousSets.length
+                  ? previousSets[index]
+                  : null,
             ),
         ],
       ),
@@ -461,6 +507,7 @@ class _SetRow extends StatelessWidget {
     required this.currentReps,
     required this.currentRir,
     required this.loadText,
+    this.previousSet,
   });
 
   final EquipmentType equipment;
@@ -472,6 +519,7 @@ class _SetRow extends StatelessWidget {
   final int? currentReps;
   final int? currentRir;
   final String Function(double? weight, int reps) loadText;
+  final SetLog? previousSet;
 
   @override
   Widget build(BuildContext context) {
@@ -552,16 +600,37 @@ class _SetRow extends StatelessWidget {
               ),
               Expanded(
                 flex: 4,
-                child: Text(
-                  '${loadText(set.targetWeight, set.targetReps)} '
-                  '@${set.targetRir}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${loadText(set.targetWeight, set.targetReps)} '
+                      '@${set.targetRir}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      previousSet == null
+                          ? '—'
+                          : 'last ${loadText(previousSet!.actualWeight ?? previousSet!.targetWeight, previousSet!.actualReps ?? previousSet!.targetReps)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w500,
+                        fontSize: 10,
+                        letterSpacing: 0,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Expanded(
@@ -1354,6 +1423,8 @@ class FocusCompletionView extends StatelessWidget {
     required this.elapsed,
     required this.volume,
     required this.onReview,
+    this.prExerciseNames = const <String>[],
+    this.muscleVolumeByGroup = const <String, double>{},
   });
 
   final String? routineName;
@@ -1362,6 +1433,8 @@ class FocusCompletionView extends StatelessWidget {
   final Duration elapsed;
   final double volume;
   final VoidCallback onReview;
+  final List<String> prExerciseNames;
+  final Map<String, double> muscleVolumeByGroup;
 
   @override
   Widget build(BuildContext context) {
@@ -1433,6 +1506,14 @@ class FocusCompletionView extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
+        if (prExerciseNames.isNotEmpty) ...[
+          _SessionPrCard(prExerciseNames: prExerciseNames),
+          const SizedBox(height: 12),
+        ],
+        if (muscleVolumeByGroup.isNotEmpty) ...[
+          _MuscleVolumeCard(muscleVolumeByGroup: muscleVolumeByGroup),
+          const SizedBox(height: 12),
+        ],
         Container(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
           decoration: calmCardDecoration(theme),
@@ -1461,6 +1542,154 @@ class FocusCompletionView extends StatelessWidget {
           label: const Text('Review every set'),
         ),
       ],
+    );
+  }
+}
+
+class _SessionPrCard extends StatelessWidget {
+  const _SessionPrCard({required this.prExerciseNames});
+
+  final List<String> prExerciseNames;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer,
+        border: Border.all(color: scheme.primary, width: 1),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                PhosphorIconsRegular.trophy,
+                size: 16,
+                color: scheme.onPrimaryContainer,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'New PRs',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: scheme.onPrimaryContainer,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (var i = 0; i < prExerciseNames.length; i++) ...[
+            Row(
+              children: [
+                Icon(
+                  PhosphorIconsRegular.trophy,
+                  size: 12,
+                  color: scheme.onPrimaryContainer,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    prExerciseNames[i],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onPrimaryContainer,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (i < prExerciseNames.length - 1) const SizedBox(height: 5),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MuscleVolumeCard extends StatelessWidget {
+  const _MuscleVolumeCard({required this.muscleVolumeByGroup});
+
+  final Map<String, double> muscleVolumeByGroup;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final entries =
+        muscleVolumeByGroup.entries.where((entry) => entry.value > 0).toList()
+          ..sort((a, b) => b.value.compareTo(a.value));
+    final top = entries.take(6).toList();
+    if (top.isEmpty) return const SizedBox.shrink();
+    final maxValue = top.first.value;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
+      decoration: calmCardDecoration(theme),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Volume by muscle group',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0,
+            ),
+          ),
+          const SizedBox(height: 10),
+          for (var i = 0; i < top.length; i++) ...[
+            Row(
+              children: [
+                SizedBox(
+                  width: 96,
+                  child: Text(
+                    top[i].key,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(99),
+                    child: LinearProgressIndicator(
+                      value: maxValue <= 0
+                          ? 0
+                          : (top[i].value / maxValue).clamp(0.0, 1.0),
+                      minHeight: 6,
+                      backgroundColor: scheme.surfaceContainerHighest,
+                      color: scheme.primary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  formatVolume(top[i].value),
+                  maxLines: 1,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            if (i < top.length - 1) const SizedBox(height: 8),
+          ],
+        ],
+      ),
     );
   }
 }

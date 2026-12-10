@@ -8,6 +8,7 @@ import '../core/phosphor_icons.dart';
 import '../core/format.dart';
 import '../core/haptics.dart';
 import '../core/theme.dart';
+import '../data/repository.dart';
 import '../domain/autoprogression.dart';
 import '../domain/equipment.dart';
 import '../domain/models.dart';
@@ -140,6 +141,7 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
     ref.invalidate(exerciseProgressProvider(exerciseId));
     ref.invalidate(effectiveTargetProvider(exerciseId));
     ref.invalidate(personalRecordsProvider(exerciseId));
+    ref.invalidate(bestSetsByRepsProvider(exerciseId));
     await ref.read(exerciseHistoryProvider(exerciseId).future);
   }
 
@@ -272,6 +274,9 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
                   effectiveTargetProvider(exercise.id),
                 );
                 final records = ref.watch(personalRecordsProvider(exercise.id));
+                final bestByReps = ref.watch(
+                  bestSetsByRepsProvider(exercise.id),
+                );
                 final defaultMetric =
                     exercise.equipment == EquipmentType.bodyweight
                     ? _ProgressMetric.totalReps
@@ -398,6 +403,10 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
                                 records: records.value,
                                 equipment: exercise.equipment,
                               ),
+                              if (bestByReps.value?.isNotEmpty ?? false) ...[
+                                const SizedBox(height: 14),
+                                _BestByRepsCard(entries: bestByReps.value!),
+                              ],
                               const SizedBox(height: 14),
                               _RecentSessionsCard(
                                 points: data.reversed.take(6).toList(),
@@ -1409,6 +1418,79 @@ class _RecordsCard extends StatelessWidget {
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BestByRepsCard extends StatelessWidget {
+  const _BestByRepsCard({required this.entries});
+
+  final List<BestSetByReps> entries;
+
+  @override
+  Widget build(BuildContext context) {
+    if (entries.isEmpty) return const SizedBox.shrink();
+
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+      decoration: calmCardDecoration(theme),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Best by reps', style: theme.textTheme.titleSmall),
+          const SizedBox(height: 4),
+          for (var index = 0; index < entries.length; index++) ...[
+            if (index > 0) Divider(height: 1, color: scheme.outlineVariant),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 52,
+                    child: Text(
+                      '${entries[index].reps}RM',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      '${formatWeight(entries[index].weight)} kg',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: 96,
+                    child: Text(
+                      '~${formatWeight(entries[index].e1rm)} kg',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

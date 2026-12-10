@@ -38,6 +38,7 @@ class RoutineExercises extends Table {
   IntColumn get repMin => integer().withDefault(const Constant(8))();
   IntColumn get repMax => integer().withDefault(const Constant(12))();
   IntColumn get restSeconds => integer().withDefault(const Constant(120))();
+  IntColumn get supersetGroup => integer().nullable()();
 }
 
 @DataClassName('TrainingBlockRow')
@@ -79,6 +80,7 @@ class SessionExercises extends Table {
   IntColumn get rirTarget => integer().withDefault(const Constant(2))();
   TextColumn get equipment => text().withDefault(const Constant('barbell'))();
   TextColumn get whyJson => text().nullable()();
+  IntColumn get supersetGroup => integer().nullable()();
 }
 
 @DataClassName('SetLogRow')
@@ -148,7 +150,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration {
@@ -255,6 +257,16 @@ class AppDatabase extends _$AppDatabase {
         }
         if (from < 7) {
           await createPerfIndexes();
+        }
+        if (from < 8) {
+          await migrator.addColumn(
+            routineExercises,
+            routineExercises.supersetGroup,
+          );
+          await migrator.addColumn(
+            sessionExercises,
+            sessionExercises.supersetGroup,
+          );
         }
       },
       beforeOpen: (details) async {

@@ -119,8 +119,59 @@ class RoutineEditorScreen extends ConsumerWidget {
             repMin: result.repMin,
             repMax: result.repMax,
             restSeconds: result.restSeconds,
+            supersetGroup: view.routineExercise.supersetGroup,
           );
       if (!context.mounted) return;
+      ref.read(routineVersionProvider.notifier).bump();
+    } catch (error) {
+      if (!context.mounted) return;
+      showErrorSnackBar(
+        context,
+        SnackBar(content: Text('Could not update exercise: $error')),
+      );
+    }
+  }
+
+  Future<void> _toggleSuperset(
+    BuildContext context,
+    WidgetRef ref,
+    List<RoutineExerciseView> exercises,
+    RoutineExerciseView view,
+  ) async {
+    final group = view.routineExercise.supersetGroup;
+    final List<RoutineExerciseView> targets;
+    final int? newGroup;
+    if (group != null) {
+      targets = exercises
+          .where(
+            (item) =>
+                item.routineExercise.id == view.routineExercise.id ||
+                item.routineExercise.supersetGroup == group,
+          )
+          .toList();
+      newGroup = null;
+    } else {
+      final index = exercises.indexWhere(
+        (item) => item.routineExercise.id == view.routineExercise.id,
+      );
+      if (index < 0 || index >= exercises.length - 1) return;
+      targets = [view, exercises[index + 1]];
+      newGroup = view.routineExercise.id;
+    }
+    try {
+      final repo = ref.read(repositoryProvider);
+      for (final target in targets) {
+        await repo.updateRoutineExercise(
+          target.routineExercise.id,
+          sets: target.sets,
+          repMin: target.repMin,
+          repMax: target.repMax,
+          restSeconds: target.restSeconds,
+          supersetGroup: newGroup,
+        );
+      }
+      if (!context.mounted) return;
+      Haptics.light();
       ref.read(routineVersionProvider.notifier).bump();
     } catch (error) {
       if (!context.mounted) return;
@@ -310,6 +361,12 @@ class RoutineEditorScreen extends ConsumerWidget {
                                 ? null
                                 : () => _move(context, ref, view, 1),
                             onRemove: () => _remove(context, ref, view),
+                            onToggleSuperset: () => _toggleSuperset(
+                              context,
+                              ref,
+                              data.exercises,
+                              view,
+                            ),
                           ),
                         ),
                       );
@@ -409,6 +466,7 @@ class _RoutineExerciseCard extends StatelessWidget {
     required this.onMoveUp,
     required this.onMoveDown,
     required this.onRemove,
+    required this.onToggleSuperset,
   });
 
   final int index;
@@ -418,6 +476,7 @@ class _RoutineExerciseCard extends StatelessWidget {
   final VoidCallback? onMoveUp;
   final VoidCallback? onMoveDown;
   final VoidCallback onRemove;
+  final VoidCallback onToggleSuperset;
 
   @override
   Widget build(BuildContext context) {
@@ -453,12 +512,50 @@ class _RoutineExerciseCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      view.exercise.name,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 15,
-                      ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            view.exercise.name,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ),
+                        if (view.routineExercise.supersetGroup != null) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: scheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  PhosphorIconsRegular.link,
+                                  size: 11,
+                                  color: scheme.onPrimaryContainer,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Superset',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: scheme.onPrimaryContainer,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 3),
                     Text(
@@ -482,6 +579,8 @@ class _RoutineExerciseCard extends StatelessWidget {
                       onMoveUp?.call();
                     case 'down':
                       onMoveDown?.call();
+                    case 'superset':
+                      onToggleSuperset();
                     case 'remove':
                       onRemove();
                   }
@@ -511,6 +610,21 @@ class _RoutineExerciseCard extends StatelessWidget {
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(PhosphorIconsRegular.arrowDown),
                       title: Text('Move down'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'superset',
+                    enabled:
+                        view.routineExercise.supersetGroup != null ||
+                        index < total - 1,
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(PhosphorIconsRegular.link),
+                      title: Text(
+                        view.routineExercise.supersetGroup != null
+                            ? 'Remove superset'
+                            : 'Superset with next',
+                      ),
                     ),
                   ),
                   const PopupMenuItem(

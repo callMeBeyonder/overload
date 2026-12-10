@@ -62,6 +62,8 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
   bool _allowPop = false;
   bool _leaveDialogOpen = false;
   bool _reviewMode = false;
+  Set<int> _sessionPrExerciseIds = const <int>{};
+  List<String> _sessionPrLabels = const <String>[];
 
   int? _currentSetId;
   int? _nextSetId;
@@ -296,6 +298,59 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
       volume += weight * reps;
     }
     return volume;
+  }
+
+  double _sessionBestE1Rm(SessionExerciseView view) {
+    var best = 0.0;
+    for (final set in view.sets) {
+      if (!set.completed || set.isWarmup) continue;
+      final input = _inputs[set.id];
+      final weight = set.actualWeight ?? input?.weight ?? set.targetWeight;
+      if (weight == null || weight <= 0) continue;
+      final reps = set.actualReps ?? input?.reps ?? set.targetReps;
+      if (reps <= 0) continue;
+      final e1rm = rirAdjustedE1Rm(
+        weight: weight,
+        reps: reps,
+        rir: set.actualRir ?? input?.rir ?? set.targetRir,
+      );
+      if (e1rm > best) best = e1rm;
+    }
+    return best;
+  }
+
+  Map<String, double> _muscleVolumeByGroup(SessionDetail detail) {
+    final result = <String, double>{};
+    for (final exercise in detail.exercises) {
+      for (final set in exercise.sets) {
+        if (!set.completed || set.isWarmup) continue;
+        final input = _inputs[set.id];
+        final weight =
+            set.actualWeight ?? input?.weight ?? set.targetWeight ?? 0;
+        final reps = set.actualReps ?? input?.reps ?? set.targetReps;
+        final group = exercise.exercise.muscleGroup;
+        result[group] = (result[group] ?? 0) + weight * reps;
+      }
+    }
+    result.removeWhere((_, value) => value <= 0);
+    return result;
+  }
+
+  List<String> _summaryPrLabels(SessionDetail detail) {
+    if (_sessionPrExerciseIds.isNotEmpty) return _sessionPrLabels;
+    final labels = <String>[];
+    for (final exercise in detail.exercises) {
+      final records = ref
+          .watch(personalRecordsProvider(exercise.exercise.id))
+          .value;
+      final best = _sessionBestE1Rm(exercise);
+      if (records != null &&
+          records.bestEstimated1Rm > 0 &&
+          best > records.bestEstimated1Rm) {
+        labels.add(exercise.exercise.name);
+      }
+    }
+    return labels;
   }
 
   // ---------------------------------------------------------------------------
@@ -1117,6 +1172,37 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     await _finishWorkout();
   }
 
+  Future<void> _captureSessionPrs() async {
+    final detail = _detail;
+    if (detail == null) return;
+    final ids = <int>{};
+    final labels = <String>[];
+    for (final exercise in detail.exercises) {
+      final best = _sessionBestE1Rm(exercise);
+      if (best <= 0) continue;
+      PersonalRecords? records;
+      try {
+        records = await ref.read(
+          personalRecordsProvider(exercise.exercise.id).future,
+        );
+      } catch (error) {
+        debugPrint('Could not load personal records: $error');
+        continue;
+      }
+      if (records != null &&
+          records.bestEstimated1Rm > 0 &&
+          best > records.bestEstimated1Rm) {
+        ids.add(exercise.exercise.id);
+        labels.add(exercise.exercise.name);
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _sessionPrExerciseIds = ids;
+      _sessionPrLabels = labels;
+    });
+  }
+
   Future<void> _finishWorkout() async {
     setState(() => _finishing = true);
     try {
@@ -1125,6 +1211,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
         _showMessage('Some sets could not be saved. Workout was not finished.');
         return;
       }
+      await _captureSessionPrs();
       await ref.read(repositoryProvider).finishWorkout(widget.sessionId);
       ref.read(workoutVersionProvider.notifier).bump();
       await _notifications.cancelRestDone();
@@ -1426,6 +1513,8 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
         elapsed: _elapsed,
         volume: _volume,
         onReview: () => unawaited(_showOverview()),
+        prExerciseNames: _summaryPrLabels(detail),
+        muscleVolumeByGroup: _muscleVolumeByGroup(detail),
       );
     }
     final set = _currentSet;
@@ -1445,6 +1534,21 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     final input = _inputFor(set);
     final lastAsync = ref.watch(lastSetsProvider(view.exercise.id));
     final last = lastAsync.value ?? const <SetLog>[];
+    final previousSets = last
+        .where((set) => set.completed && !set.isWarmup)
+        .toList(growable: false);
+    final records = ref.watch(personalRecordsProvider(view.exercise.id)).value;
+    final currentE1rm = input.weight != null && input.reps > 0
+        ? rirAdjustedE1Rm(
+            weight: input.weight!,
+            reps: input.reps,
+            rir: input.rir,
+          )
+        : 0.0;
+    final isPr =
+        records != null &&
+        records.bestEstimated1Rm > 0 &&
+        currentE1rm > records.bestEstimated1Rm;
     final lastTimeLabel = _lastTimeLabel(view.exercise, last);
     final deltaLabel = _repDeltaLabel(last, set.targetReps);
     final targetAtMax = _isAtMaxLoad(view.exercise.equipment, set.targetWeight);
@@ -1563,6 +1667,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
             deltaLabel: deltaLabel,
             plateCue: plateCue,
             hasWarnings: hasWarnings,
+            isPr: isPr,
             onWhy: () => unawaited(_showWhy()),
             onEditTarget: () => unawaited(_showTargetEditor()),
           ),
@@ -1576,6 +1681,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
             currentWeight: input.weight,
             currentReps: input.reps,
             currentRir: input.rir,
+            previousSets: previousSets,
             onSelect: (id) => _selectSet(id),
           ),
         ),
@@ -2055,12 +2161,13 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
   }
 
   Future<void> _showOverview() async {
-    final detail = _detail;
-    if (detail == null) return;
+    final initialDetail = _detail;
+    if (initialDetail == null) return;
     Haptics.light();
     await Navigator.of(context).push<void>(
-      Builder(
-        builder: (sheetContext) {
+      StatefulBuilder(
+        builder: (sheetContext, setSheetState) {
+          final detail = _detail ?? initialDetail;
           final maxHeight = MediaQuery.sizeOf(sheetContext).height * 0.9;
           return ConstrainedBox(
             constraints: BoxConstraints(maxHeight: maxHeight),
@@ -2090,7 +2197,23 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
                 FocusProgressRow(done: _doneSets, total: _totalSets),
                 const SizedBox(height: 14),
                 for (final exercise in detail.exercises) ...[
-                  _overviewExercise(sheetContext, exercise),
+                  _overviewExercise(
+                    sheetContext,
+                    exercise,
+                    onAddWarmupRamp: (sessionExerciseId) async {
+                      try {
+                        await ref
+                            .read(repositoryProvider)
+                            .addWarmupRamp(sessionExerciseId);
+                      } catch (error) {
+                        if (!mounted) return;
+                        _showMessage('Could not add warm-up sets: $error');
+                        return;
+                      }
+                      await _load(showSpinner: false);
+                      setSheetState(() {});
+                    },
+                  ),
                   const SizedBox(height: 10),
                 ],
                 const SizedBox(height: 4),
@@ -2119,10 +2242,12 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
 
   Widget _overviewExercise(
     BuildContext sheetContext,
-    SessionExerciseView view,
-  ) {
+    SessionExerciseView view, {
+    Future<void> Function(int sessionExerciseId)? onAddWarmupRamp,
+  }) {
     final theme = Theme.of(sheetContext);
     final scheme = theme.colorScheme;
+    final hasWarmup = view.sets.any((set) => set.isWarmup);
     final working = view.sets.where((set) => !set.isWarmup).toList();
     final done = working.where((set) => set.completed).length;
     final atMax = _isAtMaxLoad(
@@ -2159,11 +2284,23 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      view.exercise.name,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            view.exercise.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        if (view.sessionExercise.supersetGroup != null) ...[
+                          const SizedBox(width: 6),
+                          const _SupersetLinkPill(),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -2184,6 +2321,23 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
                   icon: PhosphorIconsRegular.trendUp,
                   color: scheme.primary,
                 ),
+              if (!hasWarmup && onAddWarmupRamp != null) ...[
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Add warm-up sets',
+                  onPressed: () {
+                    Haptics.light();
+                    unawaited(onAddWarmupRamp(view.sessionExercise.id));
+                  },
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(44, 44),
+                    maximumSize: const Size(44, 44),
+                    padding: EdgeInsets.zero,
+                    foregroundColor: scheme.onSurfaceVariant,
+                  ),
+                  icon: const Icon(PhosphorIconsRegular.timer, size: 18),
+                ),
+              ],
             ],
           ),
           if (view.exercise.notes != null &&
@@ -2332,6 +2486,32 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
   }
 
   // __ACTIVE_WORKOUT_END__
+}
+
+class _SupersetLinkPill extends StatelessWidget {
+  const _SupersetLinkPill();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      label: 'Superset',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+        decoration: BoxDecoration(
+          color: scheme.primaryContainer,
+          border: Border.all(color: scheme.outlineVariant, width: 1),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Icon(
+          PhosphorIconsRegular.link,
+          size: 10,
+          color: scheme.onPrimaryContainer,
+        ),
+      ),
+    );
+  }
 }
 
 class _DeloadBanner extends StatelessWidget {
@@ -2531,18 +2711,29 @@ class _ExerciseStripState extends State<_ExerciseStrip> {
                           ),
                         ],
                       ),
-                      Text(
-                        exercise.exercise.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: current
-                              ? scheme.onPrimaryContainer
-                              : scheme.onSurface,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0,
-                          height: 1.2,
-                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              exercise.exercise.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: current
+                                    ? scheme.onPrimaryContainer
+                                    : scheme.onSurface,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0,
+                                height: 1.2,
+                              ),
+                            ),
+                          ),
+                          if (exercise.sessionExercise.supersetGroup !=
+                              null) ...[
+                            const SizedBox(width: 4),
+                            const _SupersetLinkPill(),
+                          ],
+                        ],
                       ),
                     ],
                   ),

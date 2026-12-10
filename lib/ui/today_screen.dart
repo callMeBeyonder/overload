@@ -162,6 +162,12 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
         EquipmentInventory.defaultInventory;
     final history =
         ref.watch(weekHistoryProvider).value ?? const <WorkoutSummary>[];
+    final muscleLastTrained =
+        ref.watch(muscleLastTrainedProvider).value ??
+        const <String, DateTime>{};
+    final fullHistory =
+        ref.watch(historyProvider).value ?? const <WorkoutSummary>[];
+    final streakWeeks = _weeklyWorkoutStreak(fullHistory, DateTime.now());
 
     return Scaffold(
       body: SafeArea(
@@ -226,8 +232,9 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                           child: BlockPill(block: block),
                         ),
                       ],
+                      _RecoveryStrip(lastTrained: muscleLastTrained),
                       const SizedBox(height: 18),
-                      _WeekCard(history: history),
+                      _WeekCard(history: history, streakWeeks: streakWeeks),
                       const SizedBox(height: 20),
                       if (data.unfinished != null)
                         _ResumeCard(
@@ -356,10 +363,129 @@ class _DashboardHeader extends StatelessWidget {
   }
 }
 
+/// Whole days from [day]'s calendar date to [today]'s, DST-safe.
+int _daysSince(DateTime day, DateTime today) {
+  final from = DateTime.utc(day.year, day.month, day.day);
+  final to = DateTime.utc(today.year, today.month, today.day);
+  return to.difference(from).inDays;
+}
+
+/// Recovery percentage seven days after last training, clamped to 0–100.
+int _recoveryPct(DateTime lastTrained, DateTime now) {
+  final days = _daysSince(lastTrained, now);
+  final clamped = days < 0 ? 0 : days;
+  return (clamped * 100 / 7).round().clamp(0, 100);
+}
+
+/// Monday-start week containing [date], as a UTC date-only value so set
+/// membership and week stepping are DST-safe.
+DateTime _mondayOf(DateTime date) {
+  final day = DateTime.utc(date.year, date.month, date.day);
+  return day.subtract(Duration(days: day.weekday - 1));
+}
+
+/// Consecutive Monday-start weeks ending with the current week that each
+/// contain at least one workout.
+int _weeklyWorkoutStreak(List<WorkoutSummary> history, DateTime now) {
+  final weeks = <DateTime>{
+    for (final summary in history) _mondayOf(summary.date),
+  };
+  var streak = 0;
+  var cursor = _mondayOf(now);
+  while (weeks.contains(cursor)) {
+    streak++;
+    cursor = cursor.subtract(const Duration(days: 7));
+  }
+  return streak;
+}
+
+class _RecoveryStrip extends StatelessWidget {
+  const _RecoveryStrip({required this.lastTrained});
+
+  final Map<String, DateTime> lastTrained;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final sorted = lastTrained.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    // Prefer groups touched in the last two weeks; if none qualify (a
+    // returning lifter), still show the most-recently trained groups at
+    // full recovery instead of hiding the strip entirely.
+    final recent = sorted
+        .where((entry) => _daysSince(entry.value, now) <= 14)
+        .toList();
+    final entries = recent.isEmpty ? sorted.take(6).toList() : recent;
+    if (entries.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (var index = 0; index < entries.length; index++) ...[
+              if (index > 0) const SizedBox(width: 8),
+              _RecoveryChip(
+                label: entries[index].key,
+                pct: _recoveryPct(entries[index].value, now),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RecoveryChip extends StatelessWidget {
+  const _RecoveryChip({required this.label, required this.pct});
+
+  final String label;
+  final int pct;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final recovered = pct >= 80;
+    final foreground = recovered ? scheme.onPrimaryContainer : scheme.onSurface;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: recovered ? scheme.primaryContainer : scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            PhosphorIconsRegular.timer,
+            size: 14,
+            color: recovered ? foreground : scheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            '$label · ${pct > 0 ? '$pct%' : 'today'}',
+            maxLines: 1,
+            softWrap: false,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: foreground,
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _WeekCard extends StatelessWidget {
-  const _WeekCard({required this.history});
+  const _WeekCard({required this.history, this.streakWeeks = 0});
 
   final List<WorkoutSummary> history;
+  final int streakWeeks;
 
   @override
   Widget build(BuildContext context) {
@@ -426,6 +552,27 @@ class _WeekCard extends StatelessWidget {
                 color: scheme.onSurfaceVariant,
                 fontWeight: FontWeight.w500,
               ),
+            ),
+          ],
+          if (streakWeeks >= 2) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Icon(
+                  PhosphorIconsFill.lightning,
+                  size: 14,
+                  color: scheme.primary,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '$streakWeeks-week streak',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
             ),
           ],
         ],

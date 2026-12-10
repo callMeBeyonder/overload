@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/phosphor_icons.dart';
 
 import '../core/haptics.dart';
+import '../core/theme.dart';
 import '../state/providers.dart';
+import 'active_workout_screen.dart';
 import 'widgets/app_sheet.dart';
 import 'progress_screen.dart';
 import 'routines_screen.dart';
@@ -175,42 +177,147 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           children: [for (var index = 0; index < 4; index++) _screenAt(index)],
         ),
         // Docked hairline bar: full width, 1px top border, and the scaffold
-        // reserves its height so content never slides underneath it.
-        bottomNavigationBar: Container(
+        // reserves its height so content never slides underneath it. The
+        // mini resume bar sits above it whenever a workout is left open
+        // (minimize pattern), except on Today which has the full card.
+        bottomNavigationBar: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _MiniResumeBar(hidden: _index == 0),
+            Container(
+              decoration: BoxDecoration(
+                color: scheme.surface,
+                border: Border(
+                  top: BorderSide(color: scheme.outlineVariant, width: 1),
+                ),
+              ),
+              child: SafeArea(
+                top: false,
+                child: NavigationBar(
+                  selectedIndex: _index,
+                  onDestinationSelected: _select,
+                  destinations: const [
+                    NavigationDestination(
+                      icon: Icon(PhosphorIconsRegular.calendarDots),
+                      selectedIcon: Icon(PhosphorIconsFill.calendarDots),
+                      label: 'Today',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(PhosphorIconsRegular.barbell),
+                      selectedIcon: Icon(PhosphorIconsFill.barbell),
+                      label: 'Routines',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(PhosphorIconsRegular.chartLineUp),
+                      selectedIcon: Icon(PhosphorIconsFill.chartLineUp),
+                      label: 'Progress',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(PhosphorIconsRegular.gear),
+                      selectedIcon: Icon(PhosphorIconsFill.gear),
+                      label: 'Settings',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Slim persistent bar shown while a workout is left open (the user tapped
+/// Leave instead of finishing). Tapping it jumps straight back into the
+/// session from any tab — the minimize pattern from MacroFactor/Strong.
+class _MiniResumeBar extends ConsumerWidget {
+  const _MiniResumeBar({required this.hidden});
+
+  final bool hidden;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final today = ref.watch(todayProvider).value;
+    final unfinished = today?.unfinished;
+    if (hidden || unfinished == null) return const SizedBox.shrink();
+
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final tokens = theme.extension<OverloadTokens>();
+    final name = today?.unfinishedRoutineName ?? 'Workout in progress';
+    final done = today?.unfinishedSetsDone ?? 0;
+    final total = today?.unfinishedSetsTotal ?? 0;
+
+    return Material(
+      color: tokens?.surfaceElevated ?? scheme.surface,
+      child: InkWell(
+        onTap: () {
+          Haptics.tap();
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => ActiveWorkoutScreen(sessionId: unfinished.id),
+            ),
+          );
+        },
+        child: Container(
           decoration: BoxDecoration(
-            color: scheme.surface,
             border: Border(
               top: BorderSide(color: scheme.outlineVariant, width: 1),
             ),
           ),
-          child: SafeArea(
-            top: false,
-            child: NavigationBar(
-              selectedIndex: _index,
-              onDestinationSelected: _select,
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(PhosphorIconsRegular.calendarDots),
-                  selectedIcon: Icon(PhosphorIconsFill.calendarDots),
-                  label: 'Today',
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: scheme.primary,
+                  shape: BoxShape.circle,
                 ),
-                NavigationDestination(
-                  icon: Icon(PhosphorIconsRegular.barbell),
-                  selectedIcon: Icon(PhosphorIconsFill.barbell),
-                  label: 'Routines',
+                child: Icon(
+                  PhosphorIconsFill.play,
+                  size: 18,
+                  color: scheme.onPrimary,
                 ),
-                NavigationDestination(
-                  icon: Icon(PhosphorIconsRegular.chartLineUp),
-                  selectedIcon: Icon(PhosphorIconsFill.chartLineUp),
-                  label: 'Progress',
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      total > 0
+                          ? '$done of $total sets · in progress'
+                          : 'In progress',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
-                NavigationDestination(
-                  icon: Icon(PhosphorIconsRegular.gear),
-                  selectedIcon: Icon(PhosphorIconsFill.gear),
-                  label: 'Settings',
+              ),
+              Text(
+                'Resume',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: scheme.primary,
+                  fontWeight: FontWeight.w700,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

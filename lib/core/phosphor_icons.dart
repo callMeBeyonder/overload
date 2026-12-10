@@ -175,7 +175,12 @@ class PhosphorIconsRegular {
     fontFamily: 'PhosphorRegular',
   );
   static const IconData sun = IconData(0xe472, fontFamily: 'PhosphorRegular');
+  static const IconData link = IconData(0xe2e2, fontFamily: 'PhosphorRegular');
   static const IconData timer = IconData(0xe492, fontFamily: 'PhosphorRegular');
+  static const IconData trophy = IconData(
+    0xe67e,
+    fontFamily: 'PhosphorRegular',
+  );
   static const IconData trash = IconData(0xe4a6, fontFamily: 'PhosphorRegular');
   static const IconData tray = IconData(0xe4aa, fontFamily: 'PhosphorRegular');
   static const IconData trendUp = IconData(

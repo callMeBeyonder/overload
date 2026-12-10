@@ -125,6 +125,7 @@ class RoutineExercise extends Equatable {
     required this.repMin,
     required this.repMax,
     required this.restSeconds,
+    this.supersetGroup,
   });
 
   final int id;
@@ -135,6 +136,34 @@ class RoutineExercise extends Equatable {
   final int repMin;
   final int repMax;
   final int restSeconds;
+  final int? supersetGroup;
+
+  RoutineExercise copyWith({
+    int? id,
+    int? routineId,
+    int? exerciseId,
+    int? position,
+    int? sets,
+    int? repMin,
+    int? repMax,
+    int? restSeconds,
+    int? supersetGroup,
+    bool clearSupersetGroup = false,
+  }) {
+    return RoutineExercise(
+      id: id ?? this.id,
+      routineId: routineId ?? this.routineId,
+      exerciseId: exerciseId ?? this.exerciseId,
+      position: position ?? this.position,
+      sets: sets ?? this.sets,
+      repMin: repMin ?? this.repMin,
+      repMax: repMax ?? this.repMax,
+      restSeconds: restSeconds ?? this.restSeconds,
+      supersetGroup: clearSupersetGroup
+          ? null
+          : (supersetGroup ?? this.supersetGroup),
+    );
+  }
 
   @override
   List<Object?> get props => [
@@ -146,6 +175,7 @@ class RoutineExercise extends Equatable {
     repMin,
     repMax,
     restSeconds,
+    supersetGroup,
   ];
 }
 
@@ -162,6 +192,7 @@ class RoutineExerciseView extends Equatable {
   int get repMin => routineExercise.repMin;
   int get repMax => routineExercise.repMax;
   int get restSeconds => routineExercise.restSeconds;
+  int? get supersetGroup => routineExercise.supersetGroup;
 
   @override
   List<Object?> get props => [routineExercise, exercise];
@@ -213,6 +244,7 @@ class SessionExercise extends Equatable {
     required this.equipment,
     this.rirTarget = 2,
     this.whyJson,
+    this.supersetGroup,
   });
 
   final int id;
@@ -226,6 +258,40 @@ class SessionExercise extends Equatable {
   final EquipmentType equipment;
   final int rirTarget;
   final String? whyJson;
+  final int? supersetGroup;
+
+  SessionExercise copyWith({
+    int? id,
+    int? sessionId,
+    int? exerciseId,
+    int? position,
+    int? plannedSets,
+    int? repMin,
+    int? repMax,
+    int? restSeconds,
+    EquipmentType? equipment,
+    int? rirTarget,
+    String? whyJson,
+    int? supersetGroup,
+    bool clearSupersetGroup = false,
+  }) {
+    return SessionExercise(
+      id: id ?? this.id,
+      sessionId: sessionId ?? this.sessionId,
+      exerciseId: exerciseId ?? this.exerciseId,
+      position: position ?? this.position,
+      plannedSets: plannedSets ?? this.plannedSets,
+      repMin: repMin ?? this.repMin,
+      repMax: repMax ?? this.repMax,
+      restSeconds: restSeconds ?? this.restSeconds,
+      equipment: equipment ?? this.equipment,
+      rirTarget: rirTarget ?? this.rirTarget,
+      whyJson: whyJson ?? this.whyJson,
+      supersetGroup: clearSupersetGroup
+          ? null
+          : (supersetGroup ?? this.supersetGroup),
+    );
+  }
 
   @override
   List<Object?> get props => [
@@ -240,6 +306,7 @@ class SessionExercise extends Equatable {
     equipment,
     rirTarget,
     whyJson,
+    supersetGroup,
   ];
 }
 
@@ -397,6 +464,8 @@ class SessionExerciseView extends Equatable {
   final SessionExercise sessionExercise;
   final Exercise exercise;
   final List<SetLog> sets;
+
+  int? get supersetGroup => sessionExercise.supersetGroup;
 
   @override
   List<Object?> get props => [sessionExercise, exercise, sets];

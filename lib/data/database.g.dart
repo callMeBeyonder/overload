@@ -1118,6 +1118,17 @@ class $RoutineExercisesTable extends RoutineExercises
     requiredDuringInsert: false,
     defaultValue: const Constant(120),
   );
+  static const VerificationMeta _supersetGroupMeta = const VerificationMeta(
+    'supersetGroup',
+  );
+  @override
+  late final GeneratedColumn<int> supersetGroup = GeneratedColumn<int>(
+    'superset_group',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1128,6 +1139,7 @@ class $RoutineExercisesTable extends RoutineExercises
     repMin,
     repMax,
     restSeconds,
+    supersetGroup,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1193,6 +1205,15 @@ class $RoutineExercisesTable extends RoutineExercises
         ),
       );
     }
+    if (data.containsKey('superset_group')) {
+      context.handle(
+        _supersetGroupMeta,
+        supersetGroup.isAcceptableOrUnknown(
+          data['superset_group']!,
+          _supersetGroupMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1234,6 +1255,10 @@ class $RoutineExercisesTable extends RoutineExercises
         DriftSqlType.int,
         data['${effectivePrefix}rest_seconds'],
       )!,
+      supersetGroup: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}superset_group'],
+      ),
     );
   }
 
@@ -1253,6 +1278,7 @@ class RoutineExerciseRow extends DataClass
   final int repMin;
   final int repMax;
   final int restSeconds;
+  final int? supersetGroup;
   const RoutineExerciseRow({
     required this.id,
     required this.routineId,
@@ -1262,6 +1288,7 @@ class RoutineExerciseRow extends DataClass
     required this.repMin,
     required this.repMax,
     required this.restSeconds,
+    this.supersetGroup,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1274,6 +1301,9 @@ class RoutineExerciseRow extends DataClass
     map['rep_min'] = Variable<int>(repMin);
     map['rep_max'] = Variable<int>(repMax);
     map['rest_seconds'] = Variable<int>(restSeconds);
+    if (!nullToAbsent || supersetGroup != null) {
+      map['superset_group'] = Variable<int>(supersetGroup);
+    }
     return map;
   }
 
@@ -1287,6 +1317,9 @@ class RoutineExerciseRow extends DataClass
       repMin: Value(repMin),
       repMax: Value(repMax),
       restSeconds: Value(restSeconds),
+      supersetGroup: supersetGroup == null && nullToAbsent
+          ? const Value.absent()
+          : Value(supersetGroup),
     );
   }
 
@@ -1304,6 +1337,7 @@ class RoutineExerciseRow extends DataClass
       repMin: serializer.fromJson<int>(json['repMin']),
       repMax: serializer.fromJson<int>(json['repMax']),
       restSeconds: serializer.fromJson<int>(json['restSeconds']),
+      supersetGroup: serializer.fromJson<int?>(json['supersetGroup']),
     );
   }
   @override
@@ -1318,6 +1352,7 @@ class RoutineExerciseRow extends DataClass
       'repMin': serializer.toJson<int>(repMin),
       'repMax': serializer.toJson<int>(repMax),
       'restSeconds': serializer.toJson<int>(restSeconds),
+      'supersetGroup': serializer.toJson<int?>(supersetGroup),
     };
   }
 
@@ -1330,6 +1365,7 @@ class RoutineExerciseRow extends DataClass
     int? repMin,
     int? repMax,
     int? restSeconds,
+    Value<int?> supersetGroup = const Value.absent(),
   }) => RoutineExerciseRow(
     id: id ?? this.id,
     routineId: routineId ?? this.routineId,
@@ -1339,6 +1375,9 @@ class RoutineExerciseRow extends DataClass
     repMin: repMin ?? this.repMin,
     repMax: repMax ?? this.repMax,
     restSeconds: restSeconds ?? this.restSeconds,
+    supersetGroup: supersetGroup.present
+        ? supersetGroup.value
+        : this.supersetGroup,
   );
   RoutineExerciseRow copyWithCompanion(RoutineExercisesCompanion data) {
     return RoutineExerciseRow(
@@ -1354,6 +1393,9 @@ class RoutineExerciseRow extends DataClass
       restSeconds: data.restSeconds.present
           ? data.restSeconds.value
           : this.restSeconds,
+      supersetGroup: data.supersetGroup.present
+          ? data.supersetGroup.value
+          : this.supersetGroup,
     );
   }
 
@@ -1367,7 +1409,8 @@ class RoutineExerciseRow extends DataClass
           ..write('sets: $sets, ')
           ..write('repMin: $repMin, ')
           ..write('repMax: $repMax, ')
-          ..write('restSeconds: $restSeconds')
+          ..write('restSeconds: $restSeconds, ')
+          ..write('supersetGroup: $supersetGroup')
           ..write(')'))
         .toString();
   }
@@ -1382,6 +1425,7 @@ class RoutineExerciseRow extends DataClass
     repMin,
     repMax,
     restSeconds,
+    supersetGroup,
   );
   @override
   bool operator ==(Object other) =>
@@ -1394,7 +1438,8 @@ class RoutineExerciseRow extends DataClass
           other.sets == this.sets &&
           other.repMin == this.repMin &&
           other.repMax == this.repMax &&
-          other.restSeconds == this.restSeconds);
+          other.restSeconds == this.restSeconds &&
+          other.supersetGroup == this.supersetGroup);
 }
 
 class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
@@ -1406,6 +1451,7 @@ class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
   final Value<int> repMin;
   final Value<int> repMax;
   final Value<int> restSeconds;
+  final Value<int?> supersetGroup;
   const RoutineExercisesCompanion({
     this.id = const Value.absent(),
     this.routineId = const Value.absent(),
@@ -1415,6 +1461,7 @@ class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
     this.repMin = const Value.absent(),
     this.repMax = const Value.absent(),
     this.restSeconds = const Value.absent(),
+    this.supersetGroup = const Value.absent(),
   });
   RoutineExercisesCompanion.insert({
     this.id = const Value.absent(),
@@ -1425,6 +1472,7 @@ class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
     this.repMin = const Value.absent(),
     this.repMax = const Value.absent(),
     this.restSeconds = const Value.absent(),
+    this.supersetGroup = const Value.absent(),
   }) : routineId = Value(routineId),
        exerciseId = Value(exerciseId);
   static Insertable<RoutineExerciseRow> custom({
@@ -1436,6 +1484,7 @@ class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
     Expression<int>? repMin,
     Expression<int>? repMax,
     Expression<int>? restSeconds,
+    Expression<int>? supersetGroup,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -1446,6 +1495,7 @@ class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
       if (repMin != null) 'rep_min': repMin,
       if (repMax != null) 'rep_max': repMax,
       if (restSeconds != null) 'rest_seconds': restSeconds,
+      if (supersetGroup != null) 'superset_group': supersetGroup,
     });
   }
 
@@ -1458,6 +1508,7 @@ class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
     Value<int>? repMin,
     Value<int>? repMax,
     Value<int>? restSeconds,
+    Value<int?>? supersetGroup,
   }) {
     return RoutineExercisesCompanion(
       id: id ?? this.id,
@@ -1468,6 +1519,7 @@ class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
       repMin: repMin ?? this.repMin,
       repMax: repMax ?? this.repMax,
       restSeconds: restSeconds ?? this.restSeconds,
+      supersetGroup: supersetGroup ?? this.supersetGroup,
     );
   }
 
@@ -1498,6 +1550,9 @@ class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
     if (restSeconds.present) {
       map['rest_seconds'] = Variable<int>(restSeconds.value);
     }
+    if (supersetGroup.present) {
+      map['superset_group'] = Variable<int>(supersetGroup.value);
+    }
     return map;
   }
 
@@ -1511,7 +1566,8 @@ class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
           ..write('sets: $sets, ')
           ..write('repMin: $repMin, ')
           ..write('repMax: $repMax, ')
-          ..write('restSeconds: $restSeconds')
+          ..write('restSeconds: $restSeconds, ')
+          ..write('supersetGroup: $supersetGroup')
           ..write(')'))
         .toString();
   }
@@ -2687,6 +2743,17 @@ class $SessionExercisesTable extends SessionExercises
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _supersetGroupMeta = const VerificationMeta(
+    'supersetGroup',
+  );
+  @override
+  late final GeneratedColumn<int> supersetGroup = GeneratedColumn<int>(
+    'superset_group',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -2700,6 +2767,7 @@ class $SessionExercisesTable extends SessionExercises
     rirTarget,
     equipment,
     whyJson,
+    supersetGroup,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2786,6 +2854,15 @@ class $SessionExercisesTable extends SessionExercises
         whyJson.isAcceptableOrUnknown(data['why_json']!, _whyJsonMeta),
       );
     }
+    if (data.containsKey('superset_group')) {
+      context.handle(
+        _supersetGroupMeta,
+        supersetGroup.isAcceptableOrUnknown(
+          data['superset_group']!,
+          _supersetGroupMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -2839,6 +2916,10 @@ class $SessionExercisesTable extends SessionExercises
         DriftSqlType.string,
         data['${effectivePrefix}why_json'],
       ),
+      supersetGroup: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}superset_group'],
+      ),
     );
   }
 
@@ -2861,6 +2942,7 @@ class SessionExerciseRow extends DataClass
   final int rirTarget;
   final String equipment;
   final String? whyJson;
+  final int? supersetGroup;
   const SessionExerciseRow({
     required this.id,
     required this.sessionId,
@@ -2873,6 +2955,7 @@ class SessionExerciseRow extends DataClass
     required this.rirTarget,
     required this.equipment,
     this.whyJson,
+    this.supersetGroup,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2889,6 +2972,9 @@ class SessionExerciseRow extends DataClass
     map['equipment'] = Variable<String>(equipment);
     if (!nullToAbsent || whyJson != null) {
       map['why_json'] = Variable<String>(whyJson);
+    }
+    if (!nullToAbsent || supersetGroup != null) {
+      map['superset_group'] = Variable<int>(supersetGroup);
     }
     return map;
   }
@@ -2908,6 +2994,9 @@ class SessionExerciseRow extends DataClass
       whyJson: whyJson == null && nullToAbsent
           ? const Value.absent()
           : Value(whyJson),
+      supersetGroup: supersetGroup == null && nullToAbsent
+          ? const Value.absent()
+          : Value(supersetGroup),
     );
   }
 
@@ -2928,6 +3017,7 @@ class SessionExerciseRow extends DataClass
       rirTarget: serializer.fromJson<int>(json['rirTarget']),
       equipment: serializer.fromJson<String>(json['equipment']),
       whyJson: serializer.fromJson<String?>(json['whyJson']),
+      supersetGroup: serializer.fromJson<int?>(json['supersetGroup']),
     );
   }
   @override
@@ -2945,6 +3035,7 @@ class SessionExerciseRow extends DataClass
       'rirTarget': serializer.toJson<int>(rirTarget),
       'equipment': serializer.toJson<String>(equipment),
       'whyJson': serializer.toJson<String?>(whyJson),
+      'supersetGroup': serializer.toJson<int?>(supersetGroup),
     };
   }
 
@@ -2960,6 +3051,7 @@ class SessionExerciseRow extends DataClass
     int? rirTarget,
     String? equipment,
     Value<String?> whyJson = const Value.absent(),
+    Value<int?> supersetGroup = const Value.absent(),
   }) => SessionExerciseRow(
     id: id ?? this.id,
     sessionId: sessionId ?? this.sessionId,
@@ -2972,6 +3064,9 @@ class SessionExerciseRow extends DataClass
     rirTarget: rirTarget ?? this.rirTarget,
     equipment: equipment ?? this.equipment,
     whyJson: whyJson.present ? whyJson.value : this.whyJson,
+    supersetGroup: supersetGroup.present
+        ? supersetGroup.value
+        : this.supersetGroup,
   );
   SessionExerciseRow copyWithCompanion(SessionExercisesCompanion data) {
     return SessionExerciseRow(
@@ -2992,6 +3087,9 @@ class SessionExerciseRow extends DataClass
       rirTarget: data.rirTarget.present ? data.rirTarget.value : this.rirTarget,
       equipment: data.equipment.present ? data.equipment.value : this.equipment,
       whyJson: data.whyJson.present ? data.whyJson.value : this.whyJson,
+      supersetGroup: data.supersetGroup.present
+          ? data.supersetGroup.value
+          : this.supersetGroup,
     );
   }
 
@@ -3008,7 +3106,8 @@ class SessionExerciseRow extends DataClass
           ..write('restSeconds: $restSeconds, ')
           ..write('rirTarget: $rirTarget, ')
           ..write('equipment: $equipment, ')
-          ..write('whyJson: $whyJson')
+          ..write('whyJson: $whyJson, ')
+          ..write('supersetGroup: $supersetGroup')
           ..write(')'))
         .toString();
   }
@@ -3026,6 +3125,7 @@ class SessionExerciseRow extends DataClass
     rirTarget,
     equipment,
     whyJson,
+    supersetGroup,
   );
   @override
   bool operator ==(Object other) =>
@@ -3041,7 +3141,8 @@ class SessionExerciseRow extends DataClass
           other.restSeconds == this.restSeconds &&
           other.rirTarget == this.rirTarget &&
           other.equipment == this.equipment &&
-          other.whyJson == this.whyJson);
+          other.whyJson == this.whyJson &&
+          other.supersetGroup == this.supersetGroup);
 }
 
 class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
@@ -3056,6 +3157,7 @@ class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
   final Value<int> rirTarget;
   final Value<String> equipment;
   final Value<String?> whyJson;
+  final Value<int?> supersetGroup;
   const SessionExercisesCompanion({
     this.id = const Value.absent(),
     this.sessionId = const Value.absent(),
@@ -3068,6 +3170,7 @@ class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
     this.rirTarget = const Value.absent(),
     this.equipment = const Value.absent(),
     this.whyJson = const Value.absent(),
+    this.supersetGroup = const Value.absent(),
   });
   SessionExercisesCompanion.insert({
     this.id = const Value.absent(),
@@ -3081,6 +3184,7 @@ class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
     this.rirTarget = const Value.absent(),
     this.equipment = const Value.absent(),
     this.whyJson = const Value.absent(),
+    this.supersetGroup = const Value.absent(),
   }) : sessionId = Value(sessionId),
        exerciseId = Value(exerciseId);
   static Insertable<SessionExerciseRow> custom({
@@ -3095,6 +3199,7 @@ class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
     Expression<int>? rirTarget,
     Expression<String>? equipment,
     Expression<String>? whyJson,
+    Expression<int>? supersetGroup,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -3108,6 +3213,7 @@ class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
       if (rirTarget != null) 'rir_target': rirTarget,
       if (equipment != null) 'equipment': equipment,
       if (whyJson != null) 'why_json': whyJson,
+      if (supersetGroup != null) 'superset_group': supersetGroup,
     });
   }
 
@@ -3123,6 +3229,7 @@ class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
     Value<int>? rirTarget,
     Value<String>? equipment,
     Value<String?>? whyJson,
+    Value<int?>? supersetGroup,
   }) {
     return SessionExercisesCompanion(
       id: id ?? this.id,
@@ -3136,6 +3243,7 @@ class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
       rirTarget: rirTarget ?? this.rirTarget,
       equipment: equipment ?? this.equipment,
       whyJson: whyJson ?? this.whyJson,
+      supersetGroup: supersetGroup ?? this.supersetGroup,
     );
   }
 
@@ -3175,6 +3283,9 @@ class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
     if (whyJson.present) {
       map['why_json'] = Variable<String>(whyJson.value);
     }
+    if (supersetGroup.present) {
+      map['superset_group'] = Variable<int>(supersetGroup.value);
+    }
     return map;
   }
 
@@ -3191,7 +3302,8 @@ class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
           ..write('restSeconds: $restSeconds, ')
           ..write('rirTarget: $rirTarget, ')
           ..write('equipment: $equipment, ')
-          ..write('whyJson: $whyJson')
+          ..write('whyJson: $whyJson, ')
+          ..write('supersetGroup: $supersetGroup')
           ..write(')'))
         .toString();
   }
@@ -6049,6 +6161,7 @@ typedef $$RoutineExercisesTableCreateCompanionBuilder =
       Value<int> repMin,
       Value<int> repMax,
       Value<int> restSeconds,
+      Value<int?> supersetGroup,
     });
 typedef $$RoutineExercisesTableUpdateCompanionBuilder =
     RoutineExercisesCompanion Function({
@@ -6060,6 +6173,7 @@ typedef $$RoutineExercisesTableUpdateCompanionBuilder =
       Value<int> repMin,
       Value<int> repMax,
       Value<int> restSeconds,
+      Value<int?> supersetGroup,
     });
 
 final class $$RoutineExercisesTableReferences
@@ -6149,6 +6263,11 @@ class $$RoutineExercisesTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<int> get supersetGroup => $composableBuilder(
+    column: $table.supersetGroup,
+    builder: (column) => ColumnFilters(column),
+  );
+
   $$RoutinesTableFilterComposer get routineId {
     final $$RoutinesTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -6235,6 +6354,11 @@ class $$RoutineExercisesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get supersetGroup => $composableBuilder(
+    column: $table.supersetGroup,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$RoutinesTableOrderingComposer get routineId {
     final $$RoutinesTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -6308,6 +6432,11 @@ class $$RoutineExercisesTableAnnotationComposer
 
   GeneratedColumn<int> get restSeconds => $composableBuilder(
     column: $table.restSeconds,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get supersetGroup => $composableBuilder(
+    column: $table.supersetGroup,
     builder: (column) => column,
   );
 
@@ -6396,6 +6525,7 @@ class $$RoutineExercisesTableTableManager
                 Value<int> repMin = const Value.absent(),
                 Value<int> repMax = const Value.absent(),
                 Value<int> restSeconds = const Value.absent(),
+                Value<int?> supersetGroup = const Value.absent(),
               }) => RoutineExercisesCompanion(
                 id: id,
                 routineId: routineId,
@@ -6405,6 +6535,7 @@ class $$RoutineExercisesTableTableManager
                 repMin: repMin,
                 repMax: repMax,
                 restSeconds: restSeconds,
+                supersetGroup: supersetGroup,
               ),
           createCompanionCallback:
               ({
@@ -6416,6 +6547,7 @@ class $$RoutineExercisesTableTableManager
                 Value<int> repMin = const Value.absent(),
                 Value<int> repMax = const Value.absent(),
                 Value<int> restSeconds = const Value.absent(),
+                Value<int?> supersetGroup = const Value.absent(),
               }) => RoutineExercisesCompanion.insert(
                 id: id,
                 routineId: routineId,
@@ -6425,6 +6557,7 @@ class $$RoutineExercisesTableTableManager
                 repMin: repMin,
                 repMax: repMax,
                 restSeconds: restSeconds,
+                supersetGroup: supersetGroup,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -7477,6 +7610,7 @@ typedef $$SessionExercisesTableCreateCompanionBuilder =
       Value<int> rirTarget,
       Value<String> equipment,
       Value<String?> whyJson,
+      Value<int?> supersetGroup,
     });
 typedef $$SessionExercisesTableUpdateCompanionBuilder =
     SessionExercisesCompanion Function({
@@ -7491,6 +7625,7 @@ typedef $$SessionExercisesTableUpdateCompanionBuilder =
       Value<int> rirTarget,
       Value<String> equipment,
       Value<String?> whyJson,
+      Value<int?> supersetGroup,
     });
 
 final class $$SessionExercisesTableReferences
@@ -7612,6 +7747,11 @@ class $$SessionExercisesTableFilterComposer
 
   ColumnFilters<String> get whyJson => $composableBuilder(
     column: $table.whyJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get supersetGroup => $composableBuilder(
+    column: $table.supersetGroup,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7741,6 +7881,11 @@ class $$SessionExercisesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get supersetGroup => $composableBuilder(
+    column: $table.supersetGroup,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$WorkoutSessionsTableOrderingComposer get sessionId {
     final $$WorkoutSessionsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -7827,6 +7972,11 @@ class $$SessionExercisesTableAnnotationComposer
 
   GeneratedColumn<String> get whyJson =>
       $composableBuilder(column: $table.whyJson, builder: (column) => column);
+
+  GeneratedColumn<int> get supersetGroup => $composableBuilder(
+    column: $table.supersetGroup,
+    builder: (column) => column,
+  );
 
   $$WorkoutSessionsTableAnnotationComposer get sessionId {
     final $$WorkoutSessionsTableAnnotationComposer composer = $composerBuilder(
@@ -7945,6 +8095,7 @@ class $$SessionExercisesTableTableManager
                 Value<int> rirTarget = const Value.absent(),
                 Value<String> equipment = const Value.absent(),
                 Value<String?> whyJson = const Value.absent(),
+                Value<int?> supersetGroup = const Value.absent(),
               }) => SessionExercisesCompanion(
                 id: id,
                 sessionId: sessionId,
@@ -7957,6 +8108,7 @@ class $$SessionExercisesTableTableManager
                 rirTarget: rirTarget,
                 equipment: equipment,
                 whyJson: whyJson,
+                supersetGroup: supersetGroup,
               ),
           createCompanionCallback:
               ({
@@ -7971,6 +8123,7 @@ class $$SessionExercisesTableTableManager
                 Value<int> rirTarget = const Value.absent(),
                 Value<String> equipment = const Value.absent(),
                 Value<String?> whyJson = const Value.absent(),
+                Value<int?> supersetGroup = const Value.absent(),
               }) => SessionExercisesCompanion.insert(
                 id: id,
                 sessionId: sessionId,
@@ -7983,6 +8136,7 @@ class $$SessionExercisesTableTableManager
                 rirTarget: rirTarget,
                 equipment: equipment,
                 whyJson: whyJson,
+                supersetGroup: supersetGroup,
               ),
           withReferenceMapper: (p0) => p0
               .map(

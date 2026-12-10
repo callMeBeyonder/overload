@@ -437,3 +437,19 @@ final personalRecordsProvider = FutureProvider.family<PersonalRecords, int>((
   ref.watch(exerciseVersionProvider);
   return ref.watch(repositoryProvider).getPersonalRecords(exerciseId);
 });
+
+final muscleLastTrainedProvider = FutureProvider<Map<String, DateTime>>((
+  ref,
+) async {
+  ref.watch(workoutVersionProvider);
+  return ref.watch(repositoryProvider).getMuscleLastTrained();
+});
+
+final bestSetsByRepsProvider = FutureProvider.family<List<BestSetByReps>, int>((
+  ref,
+  exerciseId,
+) async {
+  ref.watch(workoutVersionProvider);
+  ref.watch(exerciseVersionProvider);
+  return ref.watch(repositoryProvider).getBestSetsByReps(exerciseId);
+});

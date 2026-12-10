@@ -22,15 +22,16 @@ class RoutineEditorScreen extends ConsumerWidget {
     WidgetRef ref,
     Routine routine,
   ) async {
-    final name = await promptText(
-      context,
-      title: 'Rename routine',
-      initialValue: routine.name,
-      hintText: 'Routine name',
+    final result = await showDialog<({String name, String folder})>(
+      context: context,
+      builder: (_) => _RenameRoutineDialog(routine: routine),
     );
-    if (name == null || !context.mounted) return;
+    if (result == null || !context.mounted) return;
     try {
-      await ref.read(repositoryProvider).renameRoutine(routine.id, name);
+      final repo = ref.read(repositoryProvider);
+      await repo.renameRoutine(routine.id, result.name);
+      final trimmed = result.folder.trim();
+      await repo.setRoutineFolder(routineId, trimmed.isEmpty ? null : trimmed);
       if (!context.mounted) return;
       ref.read(routineVersionProvider.notifier).bump();
     } catch (error) {
@@ -120,6 +121,7 @@ class RoutineEditorScreen extends ConsumerWidget {
             repMax: result.repMax,
             restSeconds: result.restSeconds,
             supersetGroup: view.routineExercise.supersetGroup,
+            autoWarmups: result.autoWarmups,
           );
       if (!context.mounted) return;
       ref.read(routineVersionProvider.notifier).bump();
@@ -391,6 +393,79 @@ class RoutineEditorScreen extends ConsumerWidget {
   }
 }
 
+class _RenameRoutineDialog extends StatefulWidget {
+  const _RenameRoutineDialog({required this.routine});
+
+  final Routine routine;
+
+  @override
+  State<_RenameRoutineDialog> createState() => _RenameRoutineDialogState();
+}
+
+class _RenameRoutineDialogState extends State<_RenameRoutineDialog> {
+  late final TextEditingController _name;
+  late final TextEditingController _folder;
+
+  @override
+  void initState() {
+    super.initState();
+    _name = TextEditingController(text: widget.routine.name);
+    _folder = TextEditingController(text: widget.routine.folder ?? '');
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _folder.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _name.text.trim();
+    if (name.isEmpty) return;
+    Haptics.tap();
+    Navigator.pop(context, (name: name, folder: _folder.text.trim()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Rename routine'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _name,
+            autofocus: true,
+            textCapitalization: TextCapitalization.sentences,
+            keyboardType: TextInputType.name,
+            textInputAction: TextInputAction.next,
+            decoration: const InputDecoration(hintText: 'Routine name'),
+            onSubmitted: (_) => FocusScope.of(context).nextFocus(),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _folder,
+            textCapitalization: TextCapitalization.sentences,
+            keyboardType: TextInputType.name,
+            autocorrect: false,
+            textInputAction: TextInputAction.done,
+            decoration: const InputDecoration(labelText: 'Folder (optional)'),
+            onSubmitted: (_) => _submit(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Save')),
+      ],
+    );
+  }
+}
+
 class _RoutineSummaryCard extends StatelessWidget {
   const _RoutineSummaryCard({required this.detail});
 
@@ -650,6 +725,7 @@ typedef _RoutineExerciseEdit = ({
   int repMin,
   int repMax,
   int restSeconds,
+  bool autoWarmups,
 });
 
 class _RoutineExerciseSheet extends StatefulWidget {
@@ -666,6 +742,7 @@ class _RoutineExerciseSheetState extends State<_RoutineExerciseSheet> {
   late final TextEditingController _repMin;
   late final TextEditingController _repMax;
   late final TextEditingController _rest;
+  late bool _autoWarmups;
   String? _error;
 
   @override
@@ -676,6 +753,7 @@ class _RoutineExerciseSheetState extends State<_RoutineExerciseSheet> {
     _repMin = TextEditingController(text: '${item.repMin}');
     _repMax = TextEditingController(text: '${item.repMax}');
     _rest = TextEditingController(text: '${item.restSeconds}');
+    _autoWarmups = item.autoWarmups;
   }
 
   @override
@@ -714,6 +792,7 @@ class _RoutineExerciseSheetState extends State<_RoutineExerciseSheet> {
       repMin: repMin,
       repMax: repMax,
       restSeconds: rest,
+      autoWarmups: _autoWarmups,
     ));
   }
 
@@ -821,6 +900,14 @@ class _RoutineExerciseSheetState extends State<_RoutineExerciseSheet> {
                     },
                   ),
               ],
+            ),
+            const SizedBox(height: 12),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Warm-up sets'),
+              subtitle: const Text('Auto-generate a ramp before this exercise'),
+              value: _autoWarmups,
+              onChanged: (value) => setState(() => _autoWarmups = value),
             ),
             if (_error != null) ...[
               const SizedBox(height: 12),

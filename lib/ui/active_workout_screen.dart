@@ -37,17 +37,27 @@ class ActiveWorkoutScreen extends ConsumerStatefulWidget {
 }
 
 class _SetInput {
-  _SetInput({this.weight, required this.reps, required this.rir});
+  _SetInput({
+    this.weight,
+    this.leftWeight,
+    this.rightWeight,
+    required this.reps,
+    required this.rir,
+  });
 
   factory _SetInput.fromSet(SetLog set) {
     return _SetInput(
       weight: set.actualWeight ?? set.targetWeight,
+      leftWeight: set.leftWeight ?? set.actualWeight ?? set.targetWeight,
+      rightWeight: set.rightWeight ?? set.actualWeight ?? set.targetWeight,
       reps: set.actualReps ?? set.targetReps,
       rir: set.actualRir ?? set.targetRir,
     );
   }
 
   double? weight;
+  double? leftWeight;
+  double? rightWeight;
   int reps;
   int rir;
 }
@@ -263,6 +273,48 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     return null;
   }
 
+  /// First incomplete working set of the superset partner of [loggedView]
+  /// (same superset group, different session exercise), or null when the
+  /// logged exercise is not in a superset or no partner set remains.
+  SetLog? _supersetPartnerNext(
+    SessionDetail detail,
+    SessionExerciseView loggedView,
+  ) {
+    final group = loggedView.sessionExercise.supersetGroup;
+    if (group == null) return null;
+    for (final exercise in detail.exercises) {
+      if (exercise.sessionExercise.id == loggedView.sessionExercise.id) {
+        continue;
+      }
+      if (exercise.sessionExercise.supersetGroup != group) continue;
+      for (final set in exercise.sets) {
+        if (!set.isWarmup && !set.completed) return set;
+      }
+    }
+    return null;
+  }
+
+  bool _isUnilateral(SessionExerciseView view) =>
+      ExerciseProfile.forExercise(view.exercise).unilateral;
+
+  /// The load to save as `actualWeight`: for unilateral sets the mean of the
+  /// per-side loads, otherwise the single entered weight.
+  double? _savedWeightFor(SessionExerciseView? view, _SetInput input) {
+    if (view != null &&
+        _isUnilateral(view) &&
+        input.leftWeight != null &&
+        input.rightWeight != null) {
+      return (input.leftWeight! + input.rightWeight!) / 2;
+    }
+    return input.weight;
+  }
+
+  void _syncUnilateralWeight(_SetInput input) {
+    final left = input.leftWeight;
+    final right = input.rightWeight;
+    if (left != null && right != null) input.weight = (left + right) / 2;
+  }
+
   void _selectSet(int setId, {bool review = false}) {
     Haptics.tap();
     setState(() {
@@ -397,15 +449,19 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     final set = _setForId(setId);
     if (set == null) return false;
     final input = _inputFor(set);
+    final view = _viewForSetId(setId);
+    final unilateral = view != null && _isUnilateral(view);
     try {
       await ref
           .read(repositoryProvider)
           .updateSet(
             setId,
-            actualWeight: input.weight,
+            actualWeight: _savedWeightFor(view, input),
             actualReps: input.reps,
             actualRir: input.rir,
             completed: completed ?? set.completed,
+            leftWeight: unilateral ? input.leftWeight : null,
+            rightWeight: unilateral ? input.rightWeight : null,
           );
       return true;
     } catch (error) {
@@ -517,6 +573,83 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     _scheduleSave(set.id);
   }
 
+  /// Handles a Left/Right stepper tap for a unilateral set. [desired] is the
+  /// weight the stepper asked for; like [_stepWeight], the actual step is
+  /// taken on the equipment ladder (bodyweight steps by the asked amount),
+  /// and the single weight kept in sync as the mean of the two sides.
+  void _onSideWeightChanged(bool isLeft, double desired) {
+    final view = _currentView;
+    final set = _currentSet;
+    if (view == null || set == null) return;
+    final input = _inputFor(set);
+    final equipment = view.exercise.equipment;
+    final current = isLeft ? input.leftWeight : input.rightWeight;
+
+    if (equipment == EquipmentType.bodyweight) {
+      final next = desired.clamp(0.0, 200.0).toDouble();
+      Haptics.tap();
+      setState(() {
+        if (isLeft) {
+          input.leftWeight = next;
+        } else {
+          input.rightWeight = next;
+        }
+        _syncUnilateralWeight(input);
+      });
+      _scheduleSave(set.id);
+      return;
+    }
+
+    if (current == null) {
+      if (desired > 0) {
+        Haptics.tap();
+        unawaited(_promptStartingWeight());
+      }
+      return;
+    }
+
+    final ladder = _inventory.ladderFor(equipment);
+    final next = desired >= current
+        ? ladder.nextLoad(current)
+        : ladder.previousLoad(current);
+    if (next == null) return;
+    Haptics.tap();
+    setState(() {
+      if (isLeft) {
+        input.leftWeight = next;
+      } else {
+        input.rightWeight = next;
+      }
+      _syncUnilateralWeight(input);
+    });
+    _scheduleSave(set.id);
+  }
+
+  Future<void> _selectSetType(String value) async {
+    final set = _currentSet;
+    if (set == null) return;
+    final input = _inputFor(set);
+    Haptics.tap();
+    try {
+      await ref
+          .read(repositoryProvider)
+          .updateSet(
+            set.id,
+            actualWeight: input.weight,
+            actualReps: input.reps,
+            actualRir: input.rir,
+            completed: set.completed,
+            setType: value,
+          );
+    } catch (error) {
+      if (!mounted) return;
+      _showMessage('Could not save this set: $error');
+      return;
+    }
+    if (!mounted) return;
+    await _load(showSpinner: false);
+  }
+
   // ---------------------------------------------------------------------------
   // Starting weight and target edits
   // ---------------------------------------------------------------------------
@@ -546,6 +679,11 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
       if (set.isWarmup || set.targetWeight != null) continue;
       final input = _inputFor(set);
       input.weight = weight;
+      if (_isUnilateral(view)) {
+        input
+          ..leftWeight = weight
+          ..rightWeight = weight;
+      }
       _replaceSet(set.id, (current) => current.copyWith(targetWeight: weight));
       try {
         await ref
@@ -616,6 +754,11 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
         ..weight = edit.weight
         ..reps = edit.reps
         ..rir = edit.rir;
+      if (_isUnilateral(view)) {
+        input
+          ..leftWeight = edit.weight
+          ..rightWeight = edit.weight;
+      }
     }
     // Actuals are only written when a set is logged. Preserve whatever was
     // already stored instead of copying the new target into the actual fields.
@@ -662,6 +805,11 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
       }
       final siblingInput = _inputFor(sibling);
       siblingInput.weight = edit.weight;
+      if (_isUnilateral(view)) {
+        siblingInput
+          ..leftWeight = edit.weight
+          ..rightWeight = edit.weight;
+      }
       _replaceSet(
         sibling.id,
         (current) => current.copyWith(targetWeight: edit.weight),
@@ -720,7 +868,17 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
       if (!mounted) return;
     }
 
-    final weight = view.exercise.equipment == EquipmentType.bodyweight
+    final unilateral = _isUnilateral(view);
+    if (unilateral) {
+      input.leftWeight ??= input.weight;
+      input.rightWeight ??= input.weight;
+    }
+    final weight = unilateral
+        ? (_savedWeightFor(view, input) ??
+              (view.exercise.equipment == EquipmentType.bodyweight
+                  ? 0.0
+                  : null))
+        : view.exercise.equipment == EquipmentType.bodyweight
         ? (input.weight ?? 0)
         : input.weight;
     if (weight == null) return;
@@ -745,6 +903,8 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
             actualRir: input.rir,
             completed: true,
             targetWeight: set.targetWeight == null ? weight : null,
+            leftWeight: unilateral ? input.leftWeight : null,
+            rightWeight: unilateral ? input.rightWeight : null,
           );
     } catch (error) {
       if (!mounted) return;
@@ -762,6 +922,8 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
         targetWeight: current.targetWeight ?? weight,
         completed: true,
         completedAt: DateTime.now(),
+        leftWeight: unilateral ? input.leftWeight : current.leftWeight,
+        rightWeight: unilateral ? input.rightWeight : current.rightWeight,
       ),
     );
     Haptics.success();
@@ -774,7 +936,15 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     }
 
     final detail = _detail;
-    final next = detail == null ? null : _nextIncompleteAfter(detail, set.id);
+    // Supersets alternate: after logging one side of a superset, the partner
+    // exercise's next set comes before this exercise's next set. Fall back
+    // to the usual in-order advancement when no partner set remains.
+    final partnerNext = detail == null
+        ? null
+        : _supersetPartnerNext(detail, view);
+    final next =
+        partnerNext ??
+        (detail == null ? null : _nextIncompleteAfter(detail, set.id));
     final sameExerciseNext =
         next != null && next.sessionExerciseId == set.sessionExerciseId
         ? next
@@ -833,16 +1003,20 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     final input = _inputFor(set);
     final view = _viewForSetId(set.id);
     if (view == null) return;
+    final unilateral = _isUnilateral(view);
+    final savedWeight = _savedWeightFor(view, input);
     _saveTimers.remove(set.id)?.cancel();
     try {
       await ref
           .read(repositoryProvider)
           .updateSet(
             set.id,
-            actualWeight: input.weight,
+            actualWeight: savedWeight,
             actualReps: input.reps,
             actualRir: input.rir,
             completed: true,
+            leftWeight: unilateral ? input.leftWeight : null,
+            rightWeight: unilateral ? input.rightWeight : null,
           );
     } catch (error) {
       if (!mounted) return;
@@ -853,9 +1027,11 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     _replaceSet(
       set.id,
       (current) => current.copyWith(
-        actualWeight: input.weight,
+        actualWeight: savedWeight,
         actualReps: input.reps,
         actualRir: input.rir,
+        leftWeight: unilateral ? input.leftWeight : current.leftWeight,
+        rightWeight: unilateral ? input.rightWeight : current.rightWeight,
       ),
     );
     _showMessage('Set updated.');
@@ -1622,6 +1798,64 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
       view.sessionExercise.whyJson,
     );
     final hasWarnings = targetExplanation?.warnings.isNotEmpty ?? false;
+    final repsLabel = switch (view.sessionExercise.metricType) {
+      'duration' => 'Seconds',
+      'distance' => 'Meters',
+      _ => 'Reps',
+    };
+    final unilateral = _isUnilateral(view);
+    // Warm-up ramp sets carry setType 'warmup'; keep the chip selection
+    // correct even for a warm-up set still flagged with the default type.
+    final currentSetType =
+        set.isWarmup &&
+            set.setType != 'warmup' &&
+            set.setType != 'failure' &&
+            set.setType != 'drop'
+        ? 'warmup'
+        : set.setType;
+    const setTypeOptions = <(String, String)>[
+      ('normal', 'Normal'),
+      ('warmup', 'Warm-up'),
+      ('failure', 'Failure'),
+      ('drop', 'Drop'),
+    ];
+
+    Widget setTypeChip(String value, String label) {
+      final selected = currentSetType == value;
+      return Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: () => unawaited(_selectSetType(value)),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 44),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: selected
+                    ? scheme.primaryContainer
+                    : scheme.surfaceContainer,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                label,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: selected
+                      ? scheme.onPrimaryContainer
+                      : scheme.onSurface,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     Widget padded(Widget child) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1722,6 +1956,17 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
         ),
         const SizedBox(height: 10),
         padded(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (value, label) in setTypeOptions)
+                setTypeChip(value, label),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        padded(
           FocusSteppersCard(
             equipment: view.exercise.equipment,
             weightValue: input.weight == null
@@ -1737,6 +1982,15 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
             onRepsDown: () => _stepReps(-1),
             onRepsUp: () => _stepReps(1),
             weightStepLabel: weightStepLabel,
+            repsLabel: repsLabel,
+            leftWeight: unilateral ? input.leftWeight : null,
+            rightWeight: unilateral ? input.rightWeight : null,
+            onLeftChanged: unilateral
+                ? (value) => _onSideWeightChanged(true, value)
+                : null,
+            onRightChanged: unilateral
+                ? (value) => _onSideWeightChanged(false, value)
+                : null,
           ),
         ),
         const SizedBox(height: 7),

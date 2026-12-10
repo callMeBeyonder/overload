@@ -91,7 +91,16 @@ class RoutinesScreen extends ConsumerStatefulWidget {
 
 class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
   final Set<int> _starting = {};
+  final TextEditingController _searchController = TextEditingController();
   bool _programsOnly = false;
+  String _query = '';
+  String? _selectedFolder;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   Future<void> _createRoutine() async {
     Haptics.tap();
@@ -176,6 +185,31 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
           }
           final grouped = groupRoutines(items);
           final hasPrograms = grouped.programs.isNotEmpty;
+          final query = _query.trim().toLowerCase();
+          final folders =
+              grouped.personal
+                  .map((routine) => routine.folder)
+                  .whereType<String>()
+                  .toSet()
+                  .toList()
+                ..sort();
+          final selectedFolder =
+              _selectedFolder != null && folders.contains(_selectedFolder)
+              ? _selectedFolder
+              : null;
+          final visiblePersonal = [
+            for (final routine in grouped.personal)
+              if ((query.isEmpty ||
+                      routine.name.toLowerCase().contains(query)) &&
+                  (selectedFolder == null || routine.folder == selectedFolder))
+                routine,
+          ];
+          final visiblePrograms = [
+            for (final program in grouped.programs)
+              if (query.isEmpty ||
+                  program.displayName.toLowerCase().contains(query))
+                program,
+          ];
           return RefreshIndicator(
             onRefresh: () async {
               Haptics.medium();
@@ -184,8 +218,62 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
             },
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 100),
               children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: TextField(
+                    controller: _searchController,
+                    textInputAction: TextInputAction.search,
+                    autocorrect: false,
+                    decoration: InputDecoration(
+                      hintText: 'Search routines and programs',
+                      prefixIcon: const Icon(
+                        PhosphorIconsRegular.magnifyingGlass,
+                      ),
+                      suffixIcon: _query.isNotEmpty
+                          ? IconButton(
+                              tooltip: 'Clear search',
+                              icon: const Icon(PhosphorIconsRegular.x),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _query = '');
+                              },
+                            )
+                          : null,
+                    ),
+                    onChanged: (value) => setState(() => _query = value),
+                  ),
+                ),
+                if (folders.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final folder in <String?>[null, ...folders]) ...[
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 44),
+                            child: ChoiceChip(
+                              label: Text(folder ?? 'All'),
+                              selected: selectedFolder == folder,
+                              selectedColor: theme.colorScheme.primaryContainer,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.padded,
+                              onSelected: (_) {
+                                Haptics.tap();
+                                setState(() => _selectedFolder = folder);
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
                 if (hasPrograms) ...[
                   Builder(
                     builder: (context) {
@@ -244,12 +332,12 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
                   ),
                   const SizedBox(height: 16),
                 ],
-                if (!_programsOnly && grouped.personal.isNotEmpty) ...[
+                if (!_programsOnly && visiblePersonal.isNotEmpty) ...[
                   _Panel(
                     title: 'Your routines',
-                    trailing: '${grouped.personal.length}',
+                    trailing: '${visiblePersonal.length}',
                     rows: [
-                      for (final routine in grouped.personal)
+                      for (final routine in visiblePersonal)
                         _RoutineRow(
                           routine: routine,
                           starting: _starting.contains(routine.id),
@@ -260,7 +348,7 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
                   ),
                   const SizedBox(height: 16),
                 ],
-                if (hasPrograms) ...[
+                if (visiblePrograms.isNotEmpty) ...[
                   Row(
                     children: [
                       Expanded(
@@ -273,7 +361,7 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
                       ),
                       const SizedBox(width: 12),
                       Text(
-                        '${grouped.programs.fold<int>(0, (sum, p) => sum + p.days.length)} workouts',
+                        '${visiblePrograms.fold<int>(0, (sum, p) => sum + p.days.length)} workouts',
                         style: theme.textTheme.bodySmall?.copyWith(
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
@@ -281,18 +369,18 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  for (var i = 0; i < grouped.programs.length; i++) ...[
+                  for (var i = 0; i < visiblePrograms.length; i++) ...[
                     if (i > 0) const SizedBox(height: 8),
                     Container(
                       decoration: calmCardDecoration(theme),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(16),
                         child: _ProgramRow(
-                          program: grouped.programs[i],
+                          program: visiblePrograms[i],
                           onTap: () => Navigator.of(context).push(
                             MaterialPageRoute(
                               builder: (_) => ProgramDetailScreen(
-                                program: grouped.programs[i],
+                                program: visiblePrograms[i],
                               ),
                             ),
                           ),

@@ -21,6 +21,12 @@ enum EquipmentType {
   }
 }
 
+abstract final class MetricType {
+  static const loadReps = 'loadReps';
+  static const duration = 'duration';
+  static const distance = 'distance';
+}
+
 class Exercise extends Equatable {
   const Exercise({
     required this.id,
@@ -35,6 +41,7 @@ class Exercise extends Equatable {
     this.notes,
     this.archived = false,
     this.profileKind,
+    this.metricType = MetricType.loadReps,
   });
 
   final int id;
@@ -48,6 +55,7 @@ class Exercise extends Equatable {
   final double? startingWeight;
   final String? notes;
   final bool archived;
+  final String metricType;
 
   /// Explicit progression classification (see `ExerciseProfileKind`), or
   /// null to infer it from the exercise name.
@@ -68,6 +76,7 @@ class Exercise extends Equatable {
     bool? archived,
     String? profileKind,
     bool clearProfileKind = false,
+    String? metricType,
   }) {
     return Exercise(
       id: id ?? this.id,
@@ -84,6 +93,7 @@ class Exercise extends Equatable {
       notes: notes ?? this.notes,
       archived: archived ?? this.archived,
       profileKind: clearProfileKind ? null : (profileKind ?? this.profileKind),
+      metricType: metricType ?? this.metricType,
     );
   }
 
@@ -101,18 +111,40 @@ class Exercise extends Equatable {
     notes,
     archived,
     profileKind,
+    metricType,
   ];
 }
 
 class Routine extends Equatable {
-  const Routine({required this.id, required this.name, this.position = 0});
+  const Routine({
+    required this.id,
+    required this.name,
+    this.position = 0,
+    this.folder,
+  });
 
   final int id;
   final String name;
   final int position;
+  final String? folder;
+
+  Routine copyWith({
+    int? id,
+    String? name,
+    int? position,
+    String? folder,
+    bool clearFolder = false,
+  }) {
+    return Routine(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      position: position ?? this.position,
+      folder: clearFolder ? null : (folder ?? this.folder),
+    );
+  }
 
   @override
-  List<Object?> get props => [id, name, position];
+  List<Object?> get props => [id, name, position, folder];
 }
 
 class RoutineExercise extends Equatable {
@@ -126,6 +158,7 @@ class RoutineExercise extends Equatable {
     required this.repMax,
     required this.restSeconds,
     this.supersetGroup,
+    this.autoWarmups = false,
   });
 
   final int id;
@@ -137,6 +170,7 @@ class RoutineExercise extends Equatable {
   final int repMax;
   final int restSeconds;
   final int? supersetGroup;
+  final bool autoWarmups;
 
   RoutineExercise copyWith({
     int? id,
@@ -149,6 +183,7 @@ class RoutineExercise extends Equatable {
     int? restSeconds,
     int? supersetGroup,
     bool clearSupersetGroup = false,
+    bool? autoWarmups,
   }) {
     return RoutineExercise(
       id: id ?? this.id,
@@ -162,6 +197,7 @@ class RoutineExercise extends Equatable {
       supersetGroup: clearSupersetGroup
           ? null
           : (supersetGroup ?? this.supersetGroup),
+      autoWarmups: autoWarmups ?? this.autoWarmups,
     );
   }
 
@@ -176,6 +212,7 @@ class RoutineExercise extends Equatable {
     repMax,
     restSeconds,
     supersetGroup,
+    autoWarmups,
   ];
 }
 
@@ -193,6 +230,7 @@ class RoutineExerciseView extends Equatable {
   int get repMax => routineExercise.repMax;
   int get restSeconds => routineExercise.restSeconds;
   int? get supersetGroup => routineExercise.supersetGroup;
+  bool get autoWarmups => routineExercise.autoWarmups;
 
   @override
   List<Object?> get props => [routineExercise, exercise];
@@ -245,6 +283,7 @@ class SessionExercise extends Equatable {
     this.rirTarget = 2,
     this.whyJson,
     this.supersetGroup,
+    this.metricType = MetricType.loadReps,
   });
 
   final int id;
@@ -259,6 +298,7 @@ class SessionExercise extends Equatable {
   final int rirTarget;
   final String? whyJson;
   final int? supersetGroup;
+  final String metricType;
 
   SessionExercise copyWith({
     int? id,
@@ -274,6 +314,7 @@ class SessionExercise extends Equatable {
     String? whyJson,
     int? supersetGroup,
     bool clearSupersetGroup = false,
+    String? metricType,
   }) {
     return SessionExercise(
       id: id ?? this.id,
@@ -290,6 +331,7 @@ class SessionExercise extends Equatable {
       supersetGroup: clearSupersetGroup
           ? null
           : (supersetGroup ?? this.supersetGroup),
+      metricType: metricType ?? this.metricType,
     );
   }
 
@@ -307,6 +349,7 @@ class SessionExercise extends Equatable {
     rirTarget,
     whyJson,
     supersetGroup,
+    metricType,
   ];
 }
 
@@ -326,6 +369,9 @@ class SetLog extends Equatable {
     this.completed = false,
     this.isWarmup = false,
     this.completedAt,
+    this.setType = 'normal',
+    this.leftWeight,
+    this.rightWeight,
   });
 
   final int id;
@@ -345,6 +391,9 @@ class SetLog extends Equatable {
   final bool completed;
   final bool isWarmup;
   final DateTime? completedAt;
+  final String setType;
+  final double? leftWeight;
+  final double? rightWeight;
 
   bool get isDone => completed && !isWarmup;
 
@@ -364,6 +413,11 @@ class SetLog extends Equatable {
     bool? isWarmup,
     DateTime? completedAt,
     bool clearCompletedAt = false,
+    String? setType,
+    double? leftWeight,
+    bool clearLeftWeight = false,
+    double? rightWeight,
+    bool clearRightWeight = false,
   }) {
     return SetLog(
       id: id,
@@ -382,6 +436,9 @@ class SetLog extends Equatable {
       completed: completed ?? this.completed,
       isWarmup: isWarmup ?? this.isWarmup,
       completedAt: clearCompletedAt ? null : (completedAt ?? this.completedAt),
+      setType: setType ?? this.setType,
+      leftWeight: clearLeftWeight ? null : (leftWeight ?? this.leftWeight),
+      rightWeight: clearRightWeight ? null : (rightWeight ?? this.rightWeight),
     );
   }
 
@@ -401,6 +458,9 @@ class SetLog extends Equatable {
     completed,
     isWarmup,
     completedAt,
+    setType,
+    leftWeight,
+    rightWeight,
   ];
 }
 

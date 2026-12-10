@@ -367,6 +367,7 @@ class _SessionExerciseCard extends StatelessWidget {
             _SessionSetRow(
               set: view.sets[index],
               weightLabel: weightLabel(view.sets[index]),
+              metricType: view.sessionExercise.metricType,
             ),
           ],
         ],
@@ -376,10 +377,15 @@ class _SessionExerciseCard extends StatelessWidget {
 }
 
 class _SessionSetRow extends StatelessWidget {
-  const _SessionSetRow({required this.set, required this.weightLabel});
+  const _SessionSetRow({
+    required this.set,
+    required this.weightLabel,
+    required this.metricType,
+  });
 
   final SetLog set;
   final String weightLabel;
+  final String? metricType;
 
   @override
   Widget build(BuildContext context) {
@@ -388,6 +394,18 @@ class _SessionSetRow extends StatelessWidget {
     final reps = set.actualReps ?? set.targetReps;
     final rir = set.actualRir ?? set.targetRir;
     final done = set.completed;
+    final repsSuffix = metricType == 'duration'
+        ? 's'
+        : metricType == 'distance'
+        ? 'm'
+        : ' reps';
+    final String? typeLabel = set.isWarmup
+        ? null
+        : set.setType == 'failure'
+        ? 'Failure'
+        : set.setType == 'drop'
+        ? 'Drop'
+        : null;
 
     final valueColor = done ? scheme.onSurface : scheme.onSurfaceVariant;
     final valueWeight = done ? FontWeight.w700 : FontWeight.w600;
@@ -425,7 +443,7 @@ class _SessionSetRow extends StatelessWidget {
           Expanded(
             flex: 2,
             child: Text(
-              '$reps reps',
+              '$reps$repsSuffix',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodyMedium?.copyWith(
@@ -456,6 +474,20 @@ class _SessionSetRow extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (typeLabel != null) ...[
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            typeLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
           ),

@@ -33,6 +33,7 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
 
   late EquipmentType _equipment;
   String? _profileKind;
+  late String _metricType;
   bool _saving = false;
   String? _error;
 
@@ -59,6 +60,7 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
     _notes = TextEditingController(text: exercise?.notes ?? '');
     _equipment = exercise?.equipment ?? EquipmentType.barbell;
     _profileKind = exercise?.profileKind;
+    _metricType = exercise?.metricType ?? MetricType.loadReps;
   }
 
   @override
@@ -253,6 +255,7 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
       startingWeight: startingWeight,
       notes: notes.isEmpty ? null : notes,
       profileKind: _profileKind,
+      metricType: _metricType,
     );
 
     try {
@@ -503,6 +506,38 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
                           ),
                     ],
                     onChanged: (value) => setState(() => _profileKind = value),
+                  ),
+                  const SizedBox(height: 14),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Metric',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SegmentedButton<String>(
+                    showSelectedIcon: false,
+                    segments: [
+                      ButtonSegment(
+                        value: MetricType.loadReps,
+                        label: const Text('Load × Reps'),
+                      ),
+                      ButtonSegment(
+                        value: MetricType.duration,
+                        label: const Text('Duration'),
+                      ),
+                      ButtonSegment(
+                        value: MetricType.distance,
+                        label: const Text('Distance'),
+                      ),
+                    ],
+                    selected: {_metricType},
+                    onSelectionChanged: (selection) {
+                      setState(() => _metricType = selection.first);
+                    },
                   ),
                 ],
               ),

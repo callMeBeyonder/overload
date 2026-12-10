@@ -28,6 +28,7 @@ class ExerciseDraft {
     this.startingWeight,
     this.notes,
     this.profileKind,
+    this.metricType = MetricType.loadReps,
   });
 
   final String name;
@@ -42,6 +43,7 @@ class ExerciseDraft {
 
   /// Explicit progression classification, or null for name inference.
   final String? profileKind;
+  final String metricType;
 }
 
 /// Display summary for one routine in list rows: exercise names in order
@@ -263,11 +265,20 @@ class GymRepository {
       notes: row.notes,
       archived: row.archived,
       profileKind: row.profileKind,
+      // Normalize the DB default ('load_reps') to the domain constant.
+      metricType: row.metricType == 'load_reps'
+          ? MetricType.loadReps
+          : row.metricType,
     );
   }
 
   Routine _mapRoutine(RoutineRow row) {
-    return Routine(id: row.id, name: row.name, position: row.position);
+    return Routine(
+      id: row.id,
+      name: row.name,
+      position: row.position,
+      folder: row.folder,
+    );
   }
 
   RoutineExercise _mapRoutineExercise(RoutineExerciseRow row) {
@@ -281,6 +292,7 @@ class GymRepository {
       repMax: row.repMax,
       restSeconds: row.restSeconds,
       supersetGroup: row.supersetGroup,
+      autoWarmups: row.autoWarmups,
     );
   }
 
@@ -310,6 +322,10 @@ class GymRepository {
       rirTarget: row.rirTarget,
       whyJson: row.whyJson,
       supersetGroup: row.supersetGroup,
+      // Normalize the DB default ('load_reps') to the domain constant.
+      metricType: row.metricType == 'load_reps'
+          ? MetricType.loadReps
+          : row.metricType,
     );
   }
 
@@ -329,6 +345,9 @@ class GymRepository {
       completed: row.completed,
       isWarmup: row.isWarmup,
       completedAt: row.completedAt,
+      setType: row.setType,
+      leftWeight: row.leftWeight,
+      rightWeight: row.rightWeight,
     );
   }
 
@@ -596,6 +615,7 @@ class GymRepository {
             startingWeight: Value(draft.startingWeight),
             profileKind: Value(draft.profileKind),
             notes: Value(draft.notes?.trim()),
+            metricType: Value(draft.metricType),
           ),
         );
   }
@@ -617,6 +637,7 @@ class GymRepository {
           startingWeight: Value(draft.startingWeight),
           profileKind: Value(draft.profileKind),
           notes: Value(draft.notes?.trim()),
+          metricType: Value(draft.metricType),
         ),
       );
       if (existing != null && existing.equipment != draft.equipment) {
@@ -684,6 +705,13 @@ class GymRepository {
     await (db.update(db.routines)..where((table) => table.id.equals(id))).write(
       RoutinesCompanion(name: Value(name.trim())),
     );
+  }
+
+  Future<void> setRoutineFolder(int routineId, String? folder) async {
+    final trimmed = folder?.trim();
+    final value = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    await (db.update(db.routines)..where((table) => table.id.equals(routineId)))
+        .write(RoutinesCompanion(folder: Value(value)));
   }
 
   Future<void> deleteRoutine(int id) async {
@@ -863,6 +891,7 @@ class GymRepository {
     int? repMin,
     int? repMax,
     int? restSeconds,
+    bool autoWarmups = false,
   }) async {
     final exercise = await getExercise(exerciseId);
     if (exercise == null) throw StateError('Exercise not found');
@@ -883,6 +912,7 @@ class GymRepository {
             repMin: Value(repMin ?? exercise.repMin),
             repMax: Value(repMax ?? exercise.repMax),
             restSeconds: Value(restSeconds ?? exercise.restSeconds),
+            autoWarmups: Value(autoWarmups),
           ),
         );
   }
@@ -899,6 +929,7 @@ class GymRepository {
     required int repMax,
     required int restSeconds,
     Object? supersetGroup = _supersetUnset,
+    bool? autoWarmups,
   }) async {
     await (db.update(
       db.routineExercises,
@@ -911,6 +942,9 @@ class GymRepository {
         supersetGroup: supersetGroup == _supersetUnset
             ? const Value.absent()
             : Value(supersetGroup as int?),
+        autoWarmups: autoWarmups == null
+            ? const Value.absent()
+            : Value(autoWarmups),
       ),
     );
   }
@@ -1328,9 +1362,11 @@ class GymRepository {
                 ),
                 whyJson: Value(item.whyJson),
                 supersetGroup: Value(routineExercise.supersetGroup),
+                metricType: Value(item.routineExercise.exercise.metricType),
               ),
             );
 
+        final workingSetIds = <int>[];
         for (var setIndex = 0; setIndex < routineExercise.sets; setIndex++) {
           final reps = item.nextReps[setIndex];
           final rir = item.nextRirs.isEmpty
@@ -1338,7 +1374,7 @@ class GymRepository {
               : item.nextRirs[setIndex < item.nextRirs.length
                     ? setIndex
                     : item.nextRirs.length - 1];
-          await db
+          final insertedId = await db
               .into(db.setLogs)
               .insert(
                 SetLogsCompanion.insert(
@@ -1351,6 +1387,48 @@ class GymRepository {
                   originalTargetRir: Value(rir),
                 ),
               );
+          workingSetIds.add(insertedId);
+        }
+
+        if (routineExercise.autoWarmups) {
+          final weight = item.nextWeight;
+          if (weight != null && weight > 0 && workingSetIds.isNotEmpty) {
+            final firstWorkingRir = item.nextRirs.isEmpty
+                ? 2
+                : item.nextRirs.first;
+            final inventory = await getInventory();
+            final ramp = _warmupRamp(
+              inventory: inventory,
+              equipment: item.routineExercise.exercise.equipment,
+              weight: weight,
+              firstWorkingRir: firstWorkingRir,
+            );
+            final k = ramp.pairs.length;
+            if (k > 0) {
+              for (var i = 0; i < workingSetIds.length; i++) {
+                await (db.update(db.setLogs)
+                      ..where((table) => table.id.equals(workingSetIds[i])))
+                    .write(SetLogsCompanion(setNumber: Value(i + 1 + k)));
+              }
+              for (var i = 0; i < k; i++) {
+                await db
+                    .into(db.setLogs)
+                    .insert(
+                      SetLogsCompanion.insert(
+                        sessionExerciseId: sessionExerciseId,
+                        setNumber: i + 1,
+                        targetWeight: Value(ramp.pairs[i].$1),
+                        targetReps: ramp.pairs[i].$2,
+                        targetRir: Value(ramp.targetRir),
+                        originalTargetReps: Value(ramp.pairs[i].$2),
+                        originalTargetRir: Value(ramp.targetRir),
+                        isWarmup: const Value(true),
+                        setType: const Value('warmup'),
+                      ),
+                    );
+              }
+            }
+          }
         }
       }
 
@@ -1369,6 +1447,9 @@ class GymRepository {
     int? targetRir,
     int? originalTargetReps,
     int? originalTargetRir,
+    String? setType,
+    double? leftWeight,
+    double? rightWeight,
   }) async {
     final now = DateTime.now();
     await (db.update(
@@ -1393,8 +1474,39 @@ class GymRepository {
             : Value(originalTargetRir),
         completed: Value(completed),
         completedAt: completed ? Value(now) : const Value(null),
+        setType: setType == null ? const Value.absent() : Value(setType),
+        isWarmup: setType == null
+            ? const Value.absent()
+            : Value(setType == 'warmup'),
+        leftWeight: leftWeight == null
+            ? const Value.absent()
+            : Value(leftWeight),
+        rightWeight: rightWeight == null
+            ? const Value.absent()
+            : Value(rightWeight),
       ),
     );
+  }
+
+  ({List<(double, int)> pairs, int targetRir}) _warmupRamp({
+    required EquipmentInventory inventory,
+    required EquipmentType equipment,
+    required double weight,
+    required int firstWorkingRir,
+  }) {
+    final targetRir = (firstWorkingRir + 2).clamp(0, 6).toInt();
+    if (weight <= 0) return (pairs: const [], targetRir: targetRir);
+    final ladder = inventory.ladderFor(equipment);
+    const fractions = [0.4, 0.6, 0.8];
+    const reps = [8, 5, 3];
+    final pairs = <(double, int)>[];
+    for (var i = 0; i < fractions.length; i++) {
+      final normalized = ladder.normalizeLoad(weight * fractions[i]);
+      if (normalized == null || normalized <= 0) continue;
+      if (pairs.isNotEmpty && pairs.last.$1 == normalized) continue;
+      pairs.add((normalized, reps[i]));
+    }
+    return (pairs: pairs, targetRir: targetRir);
   }
 
   /// Inserts a 40%/60%/80% warmup ramp before the working sets of
@@ -1421,26 +1533,16 @@ class GymRepository {
       final weight = firstWorking?.targetWeight;
       if (firstWorking == null || weight == null || weight <= 0) return;
 
-      final ladder = inventory.ladderFor(
-        EquipmentType.fromName(sessionExercise.equipment),
+      final ramp = _warmupRamp(
+        inventory: inventory,
+        equipment: EquipmentType.fromName(sessionExercise.equipment),
+        weight: weight,
+        firstWorkingRir: firstWorking.targetRir,
       );
-      const fractions = [0.4, 0.6, 0.8];
-      const reps = [8, 5, 3];
-      final keptWeights = <double>[];
-      final keptReps = <int>[];
-      for (var i = 0; i < fractions.length; i++) {
-        final normalized = ladder.normalizeLoad(weight * fractions[i]);
-        if (normalized == null || normalized <= 0) continue;
-        if (keptWeights.isNotEmpty && keptWeights.last == normalized) {
-          continue;
-        }
-        keptWeights.add(normalized);
-        keptReps.add(reps[i]);
-      }
-      final k = keptWeights.length;
+      final k = ramp.pairs.length;
       if (k == 0) return;
 
-      final targetRir = (firstWorking.targetRir + 2).clamp(0, 6).toInt();
+      final targetRir = ramp.targetRir;
       for (final row in setRows) {
         await (db.update(db.setLogs)..where((table) => table.id.equals(row.id)))
             .write(SetLogsCompanion(setNumber: Value(row.setNumber + k)));
@@ -1452,12 +1554,13 @@ class GymRepository {
               SetLogsCompanion.insert(
                 sessionExerciseId: sessionExerciseId,
                 setNumber: i + 1,
-                targetWeight: Value(keptWeights[i]),
-                targetReps: keptReps[i],
+                targetWeight: Value(ramp.pairs[i].$1),
+                targetReps: ramp.pairs[i].$2,
                 targetRir: Value(targetRir),
-                originalTargetReps: Value(keptReps[i]),
+                originalTargetReps: Value(ramp.pairs[i].$2),
                 originalTargetRir: Value(targetRir),
                 isWarmup: const Value(true),
+                setType: const Value('warmup'),
               ),
             );
       }
@@ -1742,6 +1845,7 @@ class GymRepository {
         SessionExercisesCompanion(
           exerciseId: Value(newExerciseId),
           equipment: Value(replacement.equipment.name),
+          metricType: Value(replacement.metricType),
           repMin: Value(replacement.repMin),
           repMax: Value(replacement.repMax),
           rirTarget: Value(

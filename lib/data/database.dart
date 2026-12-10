@@ -16,6 +16,8 @@ class Exercises extends Table {
   IntColumn get restSeconds => integer().withDefault(const Constant(120))();
   RealColumn get startingWeight => real().nullable()();
   TextColumn get profileKind => text().nullable()();
+  TextColumn get metricType =>
+      text().withDefault(const Constant('load_reps'))();
   DateTimeColumn get progressionResetAt => dateTime().nullable()();
   TextColumn get notes => text().nullable()();
   BoolColumn get archived => boolean().withDefault(const Constant(false))();
@@ -26,6 +28,7 @@ class Routines extends Table {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get name => text()();
   IntColumn get position => integer().withDefault(const Constant(0))();
+  TextColumn get folder => text().nullable()();
 }
 
 @DataClassName('RoutineExerciseRow')
@@ -39,6 +42,7 @@ class RoutineExercises extends Table {
   IntColumn get repMax => integer().withDefault(const Constant(12))();
   IntColumn get restSeconds => integer().withDefault(const Constant(120))();
   IntColumn get supersetGroup => integer().nullable()();
+  BoolColumn get autoWarmups => boolean().withDefault(const Constant(false))();
 }
 
 @DataClassName('TrainingBlockRow')
@@ -81,6 +85,8 @@ class SessionExercises extends Table {
   TextColumn get equipment => text().withDefault(const Constant('barbell'))();
   TextColumn get whyJson => text().nullable()();
   IntColumn get supersetGroup => integer().nullable()();
+  TextColumn get metricType =>
+      text().withDefault(const Constant('load_reps'))();
 }
 
 @DataClassName('SetLogRow')
@@ -99,6 +105,9 @@ class SetLogs extends Table {
   IntColumn get actualRir => integer().nullable()();
   BoolColumn get completed => boolean().withDefault(const Constant(false))();
   BoolColumn get isWarmup => boolean().withDefault(const Constant(false))();
+  TextColumn get setType => text().withDefault(const Constant('normal'))();
+  RealColumn get leftWeight => real().nullable()();
+  RealColumn get rightWeight => real().nullable()();
   DateTimeColumn get completedAt => dateTime().nullable()();
 }
 
@@ -167,7 +176,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration {
@@ -288,6 +297,21 @@ class AppDatabase extends _$AppDatabase {
         if (from < 9) {
           await migrator.createTable(bodyweightEntries);
           await migrator.createTable(progressPhotos);
+        }
+        if (from < 10) {
+          await migrator.addColumn(exercises, exercises.metricType);
+          await migrator.addColumn(
+            sessionExercises,
+            sessionExercises.metricType,
+          );
+          await migrator.addColumn(
+            routineExercises,
+            routineExercises.autoWarmups,
+          );
+          await migrator.addColumn(routines, routines.folder);
+          await migrator.addColumn(setLogs, setLogs.setType);
+          await migrator.addColumn(setLogs, setLogs.leftWeight);
+          await migrator.addColumn(setLogs, setLogs.rightWeight);
         }
       },
       beforeOpen: (details) async {

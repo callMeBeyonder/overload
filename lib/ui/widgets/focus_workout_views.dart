@@ -680,6 +680,11 @@ class FocusSteppersCard extends StatelessWidget {
     required this.onRepsDown,
     required this.onRepsUp,
     this.weightStepLabel,
+    this.repsLabel = 'Reps',
+    this.leftWeight,
+    this.rightWeight,
+    this.onLeftChanged,
+    this.onRightChanged,
   });
 
   final EquipmentType equipment;
@@ -696,6 +701,146 @@ class FocusSteppersCard extends StatelessWidget {
   final int repMax;
   final VoidCallback onRepsDown;
   final VoidCallback onRepsUp;
+
+  /// Label for the reps pod: 'Reps', 'Seconds' (duration) or 'Meters'
+  /// (distance), depending on the exercise's metric type.
+  final String repsLabel;
+
+  /// Per-side loads for unilateral exercises. When either weight (or its
+  /// changed callback) is non-null, the weight pod shows stacked Left/Right
+  /// mini-steppers instead of the single weight stepper. Callbacks receive
+  /// the requested new side weight; the caller snaps it to the owned-equipment
+  /// ladder (the direction of the change is what matters).
+  final double? leftWeight;
+  final double? rightWeight;
+  final ValueChanged<double>? onLeftChanged;
+  final ValueChanged<double>? onRightChanged;
+
+  bool get _isUnilateral =>
+      leftWeight != null ||
+      rightWeight != null ||
+      onLeftChanged != null ||
+      onRightChanged != null;
+
+  Widget _sideStepperRow(
+    BuildContext context, {
+    required String label,
+    required double? value,
+    required ValueChanged<double>? onChanged,
+  }) {
+    final theme = Theme.of(context);
+    final canDown = onChanged != null && value != null && value > 0;
+    final canUp = onChanged != null;
+    return Row(
+      children: [
+        SizedBox(
+          width: 38,
+          child: Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.8,
+            ),
+          ),
+        ),
+        _MiniStepButton(
+          icon: PhosphorIconsRegular.minus,
+          tooltip: 'Decrease $label',
+          onPressed: canDown ? () => onChanged(value - 2.5) : null,
+        ),
+        Expanded(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value == null ? '—' : '${formatWeight(value)} kg',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ),
+        _MiniStepButton(
+          icon: PhosphorIconsRegular.plus,
+          tooltip: 'Increase $label',
+          onPressed: canUp ? () => onChanged((value ?? 0) + 2.5) : null,
+        ),
+      ],
+    );
+  }
+
+  Widget _unilateralWeightPod(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                'Weight',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.8,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  weightInputLabel(equipment),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 10,
+                    letterSpacing: 0,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          _sideStepperRow(
+            context,
+            label: 'Left',
+            value: leftWeight,
+            onChanged: onLeftChanged,
+          ),
+          const SizedBox(height: 6),
+          _sideStepperRow(
+            context,
+            label: 'Right',
+            value: rightWeight,
+            onChanged: onRightChanged,
+          ),
+          if (weightStepLabel != null) ...[
+            const SizedBox(height: 3),
+            Text(
+              weightStepLabel!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+                fontSize: 10,
+                letterSpacing: 0,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -731,22 +876,24 @@ class FocusSteppersCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: _CompactStepper(
-                  label: 'Weight',
-                  caption: weightInputLabel(equipment),
-                  subCaption: weightStepLabel,
-                  value: weightValue,
-                  unit: weightValue == '—' ? null : weightUnit(equipment),
-                  onDown: onWeightDown,
-                  onUp: onWeightUp,
-                  canDown: canWeightDown,
-                  canUp: canWeightUp,
-                ),
+                child: _isUnilateral
+                    ? _unilateralWeightPod(context)
+                    : _CompactStepper(
+                        label: 'Weight',
+                        caption: weightInputLabel(equipment),
+                        subCaption: weightStepLabel,
+                        value: weightValue,
+                        unit: weightValue == '—' ? null : weightUnit(equipment),
+                        onDown: onWeightDown,
+                        onUp: onWeightUp,
+                        canDown: canWeightDown,
+                        canUp: canWeightUp,
+                      ),
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: _CompactStepper(
-                  label: 'Reps',
+                  label: repsLabel,
                   caption: 'target $repMin–$repMax',
                   value: '$reps',
                   onDown: onRepsDown,

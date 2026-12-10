@@ -168,7 +168,7 @@ void main() {
   );
 
   test('always performing 6,6,6 at RIR 2 against an 8-rep prescription '
-      'holds once, then drops load and resets reps', () async {
+      'trims load immediately, then deloads on the second miss', () async {
     final fixture = await _seed(
       db,
       equipment: EquipmentType.barbell,
@@ -178,18 +178,20 @@ void main() {
     );
     await repo.ensureActiveBlock(now: DateTime.now());
 
-    // Prescribed 8,8,8 @ RIR 3; performing 6s at RIR 2 scores below the
-    // benchmark (reps + RIR), so the first miss holds the target.
+    // Prescribed 8,8,8 @ RIR 3; performing 6s at RIR 2 scores well below
+    // the benchmark (reps + RIR), so the engine trims one load step
+    // immediately (MacroFactor-style) instead of repeating the target.
     var next = await _runSession(
       repo,
       fixture,
       performReps: (_) => [6, 6, 6],
       performRirs: (_) => [2, 2, 2],
     );
-    expect(next.weight, 40);
+    expect(next.weight, 39);
     expect(next.reps, [8, 8, 8]);
 
-    // Second consecutive miss: one ladder step down, reps reset to 6.
+    // Second consecutive large miss at the trimmed load: reactive deload
+    // (another step down) with reps reset to the bottom of the range.
     next = await _runSession(
       repo,
       fixture,

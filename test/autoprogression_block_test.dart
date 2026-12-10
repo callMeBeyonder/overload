@@ -673,16 +673,18 @@ void main() {
       expect(result.nextRirs, [2, 2, 2]);
     });
 
-    test('largeMiss holds once, then deloads', () {
+    test('largeMiss trims one load step immediately, then deloads', () {
       final first = run(
         block: ctx(week: 2),
         previousTargetReps: const [8, 8, 8],
         sets: _sets(targetReps: 8, actualReps: 6),
       );
       expect(first.grade, AutoGrade.largeMiss);
-      expect(first.action, AutoAction.hold);
+      expect(first.action, AutoAction.adjustDown);
       expect(first.failureCount, 1);
       expect(first.nextReps, [8, 8, 8]);
+      expect(first.nextWeight, lessThan(30));
+      expect(inventory.barbellLadder.loads, contains(first.nextWeight));
 
       final second = run(
         block: ctx(week: 2),
@@ -733,8 +735,8 @@ void main() {
       expect(result.nextReps, [9, 9, 9]);
     });
 
-    test('a large-miss repeat in an RIR 1 week carries an RIR override', () {
-      // The repeat eases effort to RIR 2; the override field carries that
+    test('a large-miss trim in an RIR 1 week carries an RIR override', () {
+      // The trim eases effort to RIR 2; the override field carries that
       // easing past the repository preview, which otherwise overwrites
       // stored RIRs with the weekly ramp.
       final result = run(
@@ -745,7 +747,8 @@ void main() {
       );
 
       expect(result.grade, AutoGrade.largeMiss);
-      expect(result.action, AutoAction.hold);
+      expect(result.action, AutoAction.adjustDown);
+      expect(result.nextWeight, lessThan(30));
       expect(result.nextRirs, [2, 2, 2]);
       expect(result.rirOverride, 2);
     });

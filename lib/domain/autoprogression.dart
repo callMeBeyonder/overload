@@ -517,7 +517,8 @@ class _JumpAssessment {
 /// 2. Expand the rep range a little when the next plate jump is coarse.
 /// 3. Add the next achievable load only when that jump is proportionate.
 /// 4. At the equipment maximum, periodize RIR down and then progress reps.
-/// 5. Hold or deload when performance is genuinely below target.
+/// 5. Trim one load step immediately on a clear miss (reps unchanged);
+///    deload after repeated misses, or when no lighter load exists.
 class AutoProgressionEngine {
   const AutoProgressionEngine(this.inventory);
 
@@ -1049,6 +1050,17 @@ class AutoProgressionEngine {
       ?extra,
     ];
 
+    // One achievable step down from the current load, or null at the
+    // lightest load. Used to correct a clear miss immediately (one step,
+    // reps unchanged) instead of repeating a target the lifter
+    // demonstrably could not hit — MacroFactor-style adherence-neutral
+    // correction rather than a strike system.
+    double? oneStepDown() {
+      final stepped = inventory.ladderFor(equipment).previousLoad(weight);
+      if (stepped == null || stepped >= weight - _epsilon) return null;
+      return stepped;
+    }
+
     AutoPrescription deloadPrescription({AutoGrade? grade}) {
       double? deload;
       deload = inventory
@@ -1205,6 +1217,47 @@ class AutoProgressionEngine {
         if (failures >= 2) {
           return deloadPrescription(grade: grade);
         }
+        final steppedDown = oneStepDown();
+        if (steppedDown != null) {
+          return hold(
+            action: AutoAction.adjustDown,
+            grade: grade,
+            weight: steppedDown,
+            reps: sessionReps,
+            rirs: List<int>.filled(count, math.max(blockRir, 2)),
+            nextFailureCount: failures,
+            nextPhase: 0,
+            rirOverride: blockRir < 2 ? 2 : null,
+            explanation: AutoExplanation(
+              headline:
+                  'Drop to ${_weightLabel(steppedDown)} × ${sessionReps.first}',
+              summary:
+                  'This session fell well below target. Instead of repeating '
+                  'a target you demonstrably missed, Overload trims one '
+                  'achievable load step now and keeps the reps the same. A '
+                  'second consecutive large miss triggers a reactive deload.',
+              reasons: [
+                AutoReason(
+                  title: 'Large miss',
+                  detail: 'Actual $firstSummary.',
+                  tone: AutoTone.caution,
+                ),
+                AutoReason(
+                  title: 'Immediate correction',
+                  detail:
+                      'The next lighter achievable load is '
+                      '${_weightLabel(steppedDown)} (one step down). '
+                      'Trimming now beats repeating a load that was '
+                      'already too heavy for the prescribed reps.',
+                ),
+                ...trendReasons,
+              ],
+              warnings: warningList(),
+              benchmark: benchmark,
+              equipmentNote: note,
+            ),
+          );
+        }
         return hold(
           action: AutoAction.hold,
           grade: grade,
@@ -1248,6 +1301,49 @@ class AutoProgressionEngine {
           for (var index = 0; index < count; index++)
             math.max(low, sessionReps[index] - 1),
         ];
+        // At the rep-range floor a rep trim changes nothing; trim one load
+        // step instead so a small miss still gets a real correction.
+        final steppedDown = oneStepDown();
+        final trimIsNoop = eased.asMap().entries.every(
+          (entry) => entry.value == sessionReps[entry.key],
+        );
+        if (steppedDown != null && trimIsNoop) {
+          return hold(
+            action: AutoAction.adjustDown,
+            grade: grade,
+            weight: steppedDown,
+            reps: sessionReps,
+            rirs: List<int>.filled(count, blockRir),
+            nextFailureCount: failures,
+            nextPhase: 0,
+            explanation: AutoExplanation(
+              headline:
+                  'Ease to ${_weightLabel(steppedDown)} × ${sessionReps.first}',
+              summary:
+                  'The session was just under target and the reps are '
+                  'already at the bottom of the range, so Overload trims '
+                  'one load step instead of trimming reps.',
+              reasons: [
+                AutoReason(
+                  title: 'Small miss',
+                  detail: 'Actual $firstSummary.',
+                  tone: AutoTone.caution,
+                ),
+                AutoReason(
+                  title: 'Load step instead',
+                  detail:
+                      'Reps cannot go below $low in this range. The next '
+                      'lighter achievable load is '
+                      '${_weightLabel(steppedDown)}.',
+                ),
+                ...trendReasons,
+              ],
+              warnings: warningList(),
+              benchmark: benchmark,
+              equipmentNote: note,
+            ),
+          );
+        }
         return hold(
           action: AutoAction.adjustDown,
           grade: grade,
@@ -1602,6 +1698,45 @@ class AutoProgressionEngine {
       final failures = failureCount + 1;
       if (failures >= 2) {
         return deloadPrescription();
+      }
+
+      final steppedDown = oneStepDown();
+      if (steppedDown != null) {
+        return hold(
+          action: AutoAction.adjustDown,
+          weight: steppedDown,
+          reps: sessionReps,
+          rirs: sessionRirs,
+          nextFailureCount: failures,
+          nextPhase: phase,
+          explanation: AutoExplanation(
+            headline:
+                'Drop to ${_weightLabel(steppedDown)} × ${sessionReps.first}',
+            summary:
+                'This session fell below target. Instead of repeating a '
+                'target you demonstrably missed, Overload trims one '
+                'achievable load step now and keeps the reps the same. A '
+                'second consecutive large miss triggers a deload.',
+            reasons: [
+              AutoReason(
+                title: 'Below target',
+                detail: 'Actual $firstSummary.',
+                tone: AutoTone.caution,
+              ),
+              AutoReason(
+                title: 'Immediate correction',
+                detail:
+                    'The next lighter achievable load is '
+                    '${_weightLabel(steppedDown)} (one step down). '
+                    'Trimming now beats repeating a load that was '
+                    'already too heavy for the prescribed reps.',
+              ),
+            ],
+            warnings: warningList(),
+            benchmark: benchmark,
+            equipmentNote: note,
+          ),
+        );
       }
 
       return hold(
@@ -2023,6 +2158,48 @@ class AutoProgressionEngine {
         for (var index = 0; index < count; index++)
           math.max(low, sessionReps[index] - 1),
       ];
+      // At the rep-range floor a rep trim changes nothing; trim one load
+      // step instead so a small miss still gets a real correction.
+      final steppedDown = oneStepDown();
+      final trimIsNoop = eased.asMap().entries.every(
+        (entry) => entry.value == sessionReps[entry.key],
+      );
+      if (steppedDown != null && trimIsNoop) {
+        return hold(
+          action: AutoAction.adjustDown,
+          weight: steppedDown,
+          reps: sessionReps,
+          rirs: sessionRirs,
+          nextFailureCount: failures,
+          nextPhase: phase,
+          explanation: AutoExplanation(
+            headline:
+                'Ease to ${_weightLabel(steppedDown)} × ${sessionReps.first}',
+            summary:
+                'The session was just under target and the reps are '
+                'already at the bottom of the range, so Overload trims '
+                'one load step instead of trimming reps.',
+            reasons: [
+              AutoReason(
+                title: 'Small miss',
+                detail: 'Actual $firstSummary.',
+                tone: AutoTone.caution,
+              ),
+              AutoReason(
+                title: 'Load step instead',
+                detail:
+                    'Reps cannot go below $low in this range. The next '
+                    'lighter achievable load is '
+                    '${_weightLabel(steppedDown)}.',
+              ),
+              ...trendReasons,
+            ],
+            warnings: warningList(),
+            benchmark: benchmark,
+            equipmentNote: note,
+          ),
+        );
+      }
       return hold(
         action: AutoAction.adjustDown,
         weight: weight,

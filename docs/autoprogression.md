@@ -39,8 +39,9 @@ The key ideas adopted:
 5. When the next load jump is too coarse, the app prefers a **weight match**
    (same load, more reps) instead of forcing the heavier weight. This is
    MacroFactor's "Expand Rep Range" / "Weight Match" behavior.
-6. Recommendations are small and conservative: add reps before load, hold after
-   one miss, and deload only after repeated genuine misses.
+6. Recommendations are small and conservative: add reps before load, trim one
+   load step immediately on a clear miss (reps unchanged), and deload only
+   after repeated genuine misses.
 7. The engine also keeps an **RIR-adjusted e1RM trend** and predicts reps at
    each achievable load. The fixed 9% jump rule is now a fallback; the primary
    load decision comes from the predicted reps at the next load.
@@ -68,7 +69,7 @@ Every exercise has a stable progression record (`ExerciseProgress`):
 | `atMaxLoad` | The prescribed load is the heaviest the equipment allows |
 | `effortPhase` | RIR wave step, 0–3 |
 | `deloadCooldown` | Sessions remaining at the post-deload RIR 3 target |
-| `rirOverride` | One-session RIR easing (large-miss repeat at RIR 2) that replaces the block ramp for the next session only |
+| `rirOverride` | One-session RIR easing (large-miss trim at RIR 2) that replaces the block ramp for the next session only |
 | `reentrySessionsRemaining` | Conservative RIR-4 sessions remaining after a training break |
 | `whyJson` | Serialized `AutoExplanation` for the last decision |
 
@@ -182,9 +183,9 @@ After a completed exercise, the engine:
 
 | Condition | Result |
 | --- | --- |
-| Genuine miss: average target delta ≤ −(deadband + 0.5) | Hold once (failure count 1), or deload on the second consecutive under-target session |
+| Genuine miss: average target delta ≤ −(deadband + 0.5) | Trim one achievable load step immediately, reps unchanged (failure count 1); deload on the second consecutive under-target session. If no lighter load exists, hold once instead |
 | Average target delta ≥ 0, average benchmark delta ≥ 0, best set at/above benchmark, and at least 60% of sets (minimum 2, or the only set) at/above benchmark | Progress |
-| Average target delta ≤ −deadband | Trim one rep from each target, same load, and increment the failure count |
+| Average target delta ≤ −deadband | Trim one rep from each target, same load, and increment the failure count; if every target is already at the rep-range floor, trim one load step instead (a rep trim would change nothing) |
 | Otherwise (within one rep of target) | Hold and reset the failure count |
 
 "Progress" is further split by state:
@@ -203,8 +204,8 @@ score at least 1.5 points under target (deadband 1.0 + 0.5). One set below the
 rep minimum in an otherwise near-target session is a small miss, not a large
 miss. A smaller miss (average delta ≤ −1.0) trims one rep but also increments
 the failure count; it is no longer a free reset. In block mode a large miss
-repeats the target one session at eased effort (RIR 2 via `rirOverride`, when
-the weekly ramp is harder than that) before a second consecutive miss deloads.
+trims one load step immediately at eased effort (RIR 2 via `rirOverride`, when
+the weekly ramp is harder than that); a second consecutive miss deloads.
 
 ## Equipment-aware loads
 
@@ -243,7 +244,8 @@ rather than stalling.
 Two consecutive under-target sessions trigger an equipment-aware deload:
 
 - An under-target session is either a genuine miss or a small miss that trims a
-  rep. The failure count increments for both; a near-target hold resets it.
+  rep (or a load step at the rep floor). The failure count increments for
+  both; a near-target hold resets it.
 - The second consecutive under-target session deloads.
 - The target weight becomes the highest achievable load at or below the
   profile's deload factor. There is no percentage cap on the cut: with coarse
@@ -258,8 +260,10 @@ Two consecutive under-target sessions trigger an equipment-aware deload:
   become a rep and effort reset at the same load instead. Weighted bodyweight
   removes 2.5 kg at a time, down to pure bodyweight.
 
-One miss holds the target and increments the failure count; it never lowers the
-load immediately.
+A first genuine miss trims one achievable load step immediately (reps
+unchanged) and increments the failure count. A small miss at the rep-range
+floor likewise trims a load step, since trimming a rep would change nothing.
+Only when no lighter load exists does a first miss hold the target.
 
 ## In-session adjustment
 

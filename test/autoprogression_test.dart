@@ -478,7 +478,7 @@ void main() {
   });
 
   group('failure and deload', () {
-    test('holds once after a missed session', () {
+    test('trims one load step immediately after a missed session', () {
       final result = run(
         repMin: 8,
         repMax: 12,
@@ -487,9 +487,9 @@ void main() {
         sets: _sets(weight: 40, targetReps: 9, actualReps: 6, actualRir: 2),
         failureCount: 0,
       );
-      expect(result.action, AutoAction.hold);
+      expect(result.action, AutoAction.adjustDown);
       expect(result.failureCount, 1);
-      expect(result.nextWeight, 40);
+      expect(result.nextWeight, lessThan(40));
       expect(result.nextReps, [9, 9, 9]);
     });
 

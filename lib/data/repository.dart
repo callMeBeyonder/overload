@@ -80,6 +80,20 @@ class BestSetByReps {
       'BestSetByReps(reps: $reps, weight: $weight, e1rm: $e1rm)';
 }
 
+/// A ranked mid-workout replacement candidate with human-readable reasons
+/// (built by [GymRepository.getReplacementSuggestions]).
+class ReplacementSuggestion {
+  const ReplacementSuggestion({
+    required this.exercise,
+    required this.score,
+    required this.reasons,
+  });
+
+  final Exercise exercise;
+  final int score;
+  final List<String> reasons;
+}
+
 class GymRepository {
   GymRepository(this.db);
 
@@ -1412,6 +1426,197 @@ class GymRepository {
                 originalTargetReps: Value(keptReps[i]),
                 originalTargetRir: Value(targetRir),
                 isWarmup: const Value(true),
+              ),
+            );
+      }
+    });
+  }
+
+  /// Smart replacement candidates for a mid-workout swap, ranked by same
+  /// muscle group, similar movement profile, existing history or starting
+  /// weight, equipment actually owned, and routine use. Each suggestion
+  /// carries the reasons it ranked there so the picker can show them.
+  Future<List<ReplacementSuggestion>> getReplacementSuggestions(
+    int currentExerciseId, {
+    Set<int> excludeExerciseIds = const {},
+    int limit = 5,
+  }) async {
+    final current = await getExercise(currentExerciseId);
+    if (current == null) return const [];
+    final inventory = await getInventory();
+    final candidates = await getExercises();
+    final progressRows = await db.select(db.exerciseProgressRows).get();
+    final withProgress = {for (final row in progressRows) row.exerciseId};
+    final sessionRows = await db.select(db.sessionExercises).get();
+    final sessionCounts = <int, int>{};
+    for (final row in sessionRows) {
+      sessionCounts[row.exerciseId] = (sessionCounts[row.exerciseId] ?? 0) + 1;
+    }
+    final routineRows = await db.select(db.routineExercises).get();
+    final inRoutine = {for (final row in routineRows) row.exerciseId};
+    final currentProfile = ExerciseProfile.forExercise(current);
+
+    bool equipmentUsable(EquipmentType equipment) => switch (equipment) {
+      EquipmentType.barbell => inventory.barbellLadder.maxLoad > 0,
+      EquipmentType.dumbbell => inventory.dumbbells.isNotEmpty,
+      _ => true,
+    };
+
+    final scored = <ReplacementSuggestion>[];
+    for (final exercise in candidates) {
+      if (exercise.id == current.id ||
+          excludeExerciseIds.contains(exercise.id) ||
+          exercise.archived) {
+        continue;
+      }
+      var score = 0;
+      final reasons = <String>[];
+      if (exercise.muscleGroup.trim().toLowerCase() ==
+          current.muscleGroup.trim().toLowerCase()) {
+        score += 40;
+        reasons.add('Same muscle');
+      }
+      final profile = ExerciseProfile.forExercise(exercise);
+      if (profile.pattern == currentProfile.pattern &&
+          profile.pattern != MovementPattern.unknown) {
+        score += 15;
+        reasons.add('Similar movement');
+      } else if (profile.compound == currentProfile.compound &&
+          profile.unilateral == currentProfile.unilateral) {
+        score += 5;
+      }
+      if (withProgress.contains(exercise.id)) {
+        score += 25;
+        reasons.add('You have history');
+      } else if ((sessionCounts[exercise.id] ?? 0) > 0) {
+        score += 15;
+        reasons.add('Logged before');
+      }
+      if (exercise.startingWeight != null) {
+        score += 10;
+        reasons.add('Starting weight set');
+      }
+      if (equipmentUsable(exercise.equipment)) {
+        score += 10;
+        reasons.add('Your equipment');
+      } else {
+        score -= 20;
+      }
+      if (exercise.equipment == current.equipment) score += 5;
+      if (inRoutine.contains(exercise.id)) {
+        score += 5;
+        if (reasons.length < 3) reasons.add('In your routines');
+      }
+      scored.add(
+        ReplacementSuggestion(
+          exercise: exercise,
+          score: score,
+          reasons: reasons,
+        ),
+      );
+    }
+    scored.sort((a, b) {
+      final byScore = b.score.compareTo(a.score);
+      return byScore != 0
+          ? byScore
+          : a.exercise.name.compareTo(b.exercise.name);
+    });
+    return scored.take(limit).toList();
+  }
+
+  /// Replaces an unstarted exercise in an open workout with another library
+  /// exercise. Set count, rest and superset pairing carry over; load, reps
+  /// and RIR come from the replacement's own progression preview (falling
+  /// back to the old targets snapped to the new ladder). Throws [StateError]
+  /// with a user-facing message when replacement is not allowed.
+  Future<void> replaceSessionExercise(
+    int sessionExerciseId,
+    int newExerciseId,
+  ) async {
+    final sessionExercise = await (db.select(
+      db.sessionExercises,
+    )..where((table) => table.id.equals(sessionExerciseId))).getSingleOrNull();
+    if (sessionExercise == null) {
+      throw StateError('Exercise not found in this workout.');
+    }
+    if (sessionExercise.exerciseId == newExerciseId) return;
+    final session = await getSession(sessionExercise.sessionId);
+    if (session == null || session.isFinished) {
+      throw StateError('This workout is already finished.');
+    }
+    final replacement = await getExercise(newExerciseId);
+    if (replacement == null) {
+      throw StateError('Replacement exercise not found.');
+    }
+    if (replacement.archived) {
+      throw StateError('That exercise is archived.');
+    }
+    final oldSets =
+        await (db.select(db.setLogs)
+              ..where(
+                (table) => table.sessionExerciseId.equals(sessionExerciseId),
+              )
+              ..orderBy([(table) => OrderingTerm.asc(table.setNumber)]))
+            .get();
+    if (oldSets.any((set) => set.completed)) {
+      throw StateError(
+        'Sets are already logged for this exercise. Pick an exercise '
+        'you have not started yet.',
+      );
+    }
+
+    final preview = await getEffectiveTarget(newExerciseId);
+    final ladder = (await getInventory()).ladderFor(replacement.equipment);
+    final plannedSets = sessionExercise.plannedSets;
+
+    await db.transaction(() async {
+      await (db.update(
+        db.sessionExercises,
+      )..where((table) => table.id.equals(sessionExerciseId))).write(
+        SessionExercisesCompanion(
+          exerciseId: Value(newExerciseId),
+          equipment: Value(replacement.equipment.name),
+          repMin: Value(replacement.repMin),
+          repMax: Value(replacement.repMax),
+          rirTarget: Value(
+            preview == null || preview.nextRirs.isEmpty
+                ? 2
+                : preview.nextRirs.first,
+          ),
+          whyJson: Value(preview?.whyJson),
+        ),
+      );
+      await (db.delete(db.setLogs)..where(
+            (table) => table.sessionExerciseId.equals(sessionExerciseId),
+          ))
+          .go();
+      for (var i = 0; i < plannedSets; i++) {
+        final old = i < oldSets.length
+            ? oldSets[i]
+            : (oldSets.isEmpty ? null : oldSets.last);
+        double? weight;
+        if (preview?.nextWeight != null) {
+          weight = preview!.nextWeight;
+        } else if (old?.targetWeight != null) {
+          weight = ladder.normalizeLoad(old!.targetWeight!) ?? old.targetWeight;
+        }
+        final reps = preview != null && i < preview.nextReps.length
+            ? preview.nextReps[i]
+            : (old?.targetReps ?? replacement.repMin);
+        final rir = preview != null && i < preview.nextRirs.length
+            ? preview.nextRirs[i]
+            : (old?.targetRir ?? 2);
+        await db
+            .into(db.setLogs)
+            .insert(
+              SetLogsCompanion.insert(
+                sessionExerciseId: sessionExerciseId,
+                setNumber: i + 1,
+                targetWeight: Value(weight),
+                targetReps: reps,
+                targetRir: Value(rir),
+                originalTargetReps: Value(reps),
+                originalTargetRir: Value(rir),
               ),
             );
       }

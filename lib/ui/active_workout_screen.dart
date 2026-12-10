@@ -7,6 +7,7 @@ import '../core/phosphor_icons.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../core/format.dart';
+import '../data/repository.dart';
 import '../core/haptics.dart';
 import '../core/notification_service.dart';
 import '../core/theme.dart';
@@ -1436,6 +1437,12 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
               case 'target':
                 unawaited(_showTargetEditor());
                 break;
+              case 'replace':
+                final view = _currentView;
+                if (view != null) {
+                  unawaited(_replaceExerciseFlow(view.sessionExercise.id));
+                }
+                break;
               case 'finish':
                 unawaited(_confirmFinish());
                 break;
@@ -1444,45 +1451,65 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
                 break;
             }
           },
-          itemBuilder: (context) => [
-            const PopupMenuItem(
-              value: 'overview',
-              child: ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(PhosphorIconsRegular.listBullets, size: 20),
-                title: Text('Workout overview'),
+          itemBuilder: (context) {
+            final currentView = _currentView;
+            final canReplace =
+                currentView != null &&
+                currentView.sets
+                    .where((set) => !set.isWarmup)
+                    .every((set) => !set.completed);
+            return [
+              const PopupMenuItem(
+                value: 'overview',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(PhosphorIconsRegular.listBullets, size: 20),
+                  title: Text('Workout overview'),
+                ),
               ),
-            ),
-            PopupMenuItem(
-              value: 'target',
-              enabled:
-                  !_restVisible &&
-                  _currentSet != null &&
-                  _currentSet?.completed != true &&
-                  (!_allDone || _reviewMode),
-              child: const ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(PhosphorIconsRegular.slidersHorizontal, size: 20),
-                title: Text('Edit today\'s target'),
+              PopupMenuItem(
+                value: 'target',
+                enabled:
+                    !_restVisible &&
+                    _currentSet != null &&
+                    _currentSet?.completed != true &&
+                    (!_allDone || _reviewMode),
+                child: const ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    PhosphorIconsRegular.slidersHorizontal,
+                    size: 20,
+                  ),
+                  title: Text('Edit today\'s target'),
+                ),
               ),
-            ),
-            const PopupMenuItem(
-              value: 'finish',
-              child: ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(PhosphorIconsRegular.checkCircle, size: 20),
-                title: Text('Finish workout'),
+              PopupMenuItem(
+                value: 'replace',
+                enabled: canReplace,
+                child: const ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(PhosphorIconsRegular.arrowsLeftRight, size: 20),
+                  title: Text('Replace exercise'),
+                ),
               ),
-            ),
-            const PopupMenuItem(
-              value: 'discard',
-              child: ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(PhosphorIconsRegular.trash, size: 20),
-                title: Text('Discard workout'),
+              const PopupMenuItem(
+                value: 'finish',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(PhosphorIconsRegular.checkCircle, size: 20),
+                  title: Text('Finish workout'),
+                ),
               ),
-            ),
-          ],
+              const PopupMenuItem(
+                value: 'discard',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(PhosphorIconsRegular.trash, size: 20),
+                  title: Text('Discard workout'),
+                ),
+              ),
+            ];
+          },
         ),
       ],
     );
@@ -2160,6 +2187,58 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     );
   }
 
+  /// Smart mid-workout replacement: pick a substitute (ranked by muscle,
+  /// movement similarity, history and owned equipment), then swap it into
+  /// the session keeping set count/rest and using the substitute's own
+  /// progression targets.
+  Future<void> _replaceExerciseFlow(int sessionExerciseId) async {
+    final detail = _detail;
+    if (detail == null) return;
+    SessionExerciseView? view;
+    for (final exercise in detail.exercises) {
+      if (exercise.sessionExercise.id == sessionExerciseId) {
+        view = exercise;
+        break;
+      }
+    }
+    if (view == null) return;
+    Haptics.light();
+    final excludeIds = {for (final e in detail.exercises) e.exercise.id};
+    final picked = await Navigator.of(context).push<int>(
+      _ReplaceExerciseSheet(
+        currentExercise: view.exercise,
+        excludeIds: excludeIds,
+      ).asAppSheetRoute<int>(),
+    );
+    if (picked == null || !mounted) return;
+    try {
+      await ref
+          .read(repositoryProvider)
+          .replaceSessionExercise(sessionExerciseId, picked);
+    } on StateError catch (error) {
+      if (mounted) _showMessage(error.message);
+      return;
+    } catch (error) {
+      if (mounted) _showMessage('Could not replace exercise: $error');
+      return;
+    }
+    await _load(showSpinner: false);
+    if (!mounted) return;
+    Haptics.success();
+    final refreshed = _detail;
+    if (refreshed == null) return;
+    for (final exercise in refreshed.exercises) {
+      if (exercise.sessionExercise.id != sessionExerciseId) continue;
+      for (final set in exercise.sets) {
+        if (!set.isWarmup) {
+          _selectSet(set.id);
+          break;
+        }
+      }
+      break;
+    }
+  }
+
   Future<void> _showOverview() async {
     final initialDetail = _detail;
     if (initialDetail == null) return;
@@ -2213,6 +2292,10 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
                       await _load(showSpinner: false);
                       setSheetState(() {});
                     },
+                    onReplaceExercise: (sessionExerciseId) async {
+                      await _replaceExerciseFlow(sessionExerciseId);
+                      setSheetState(() {});
+                    },
                   ),
                   const SizedBox(height: 10),
                 ],
@@ -2244,6 +2327,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     BuildContext sheetContext,
     SessionExerciseView view, {
     Future<void> Function(int sessionExerciseId)? onAddWarmupRamp,
+    Future<void> Function(int sessionExerciseId)? onReplaceExercise,
   }) {
     final theme = Theme.of(sheetContext);
     final scheme = theme.colorScheme;
@@ -2321,6 +2405,26 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
                   icon: PhosphorIconsRegular.trendUp,
                   color: scheme.primary,
                 ),
+              if (done == 0 && onReplaceExercise != null) ...[
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Replace exercise',
+                  onPressed: () {
+                    Haptics.light();
+                    unawaited(onReplaceExercise(view.sessionExercise.id));
+                  },
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(44, 44),
+                    maximumSize: const Size(44, 44),
+                    padding: EdgeInsets.zero,
+                    foregroundColor: scheme.onSurfaceVariant,
+                  ),
+                  icon: const Icon(
+                    PhosphorIconsRegular.arrowsLeftRight,
+                    size: 18,
+                  ),
+                ),
+              ],
               if (!hasWarmup && onAddWarmupRamp != null) ...[
                 const SizedBox(width: 4),
                 IconButton(
@@ -2548,6 +2652,299 @@ class _DeloadBanner extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Mid-workout exercise picker: smart suggestions first (ranked by muscle
+/// match, movement similarity, history and owned equipment, each with its
+/// reasons), then the full library. Returns the picked exercise id.
+class _ReplaceExerciseSheet extends ConsumerStatefulWidget {
+  const _ReplaceExerciseSheet({
+    required this.currentExercise,
+    required this.excludeIds,
+  });
+
+  final Exercise currentExercise;
+  final Set<int> excludeIds;
+
+  @override
+  ConsumerState<_ReplaceExerciseSheet> createState() =>
+      _ReplaceExerciseSheetState();
+}
+
+class _ReplaceExerciseSheetState extends ConsumerState<_ReplaceExerciseSheet> {
+  final _searchController = TextEditingController();
+  String _query = '';
+  Set<int> _suggestedIds = {};
+  late final Future<List<ReplacementSuggestion>> _suggestions;
+
+  @override
+  void initState() {
+    super.initState();
+    _suggestions = ref
+        .read(repositoryProvider)
+        .getReplacementSuggestions(
+          widget.currentExercise.id,
+          excludeExerciseIds: widget.excludeIds,
+        );
+    _suggestions.then((list) {
+      if (mounted) {
+        setState(() => _suggestedIds = {for (final s in list) s.exercise.id});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Widget _exerciseRow(
+    BuildContext context,
+    Exercise exercise, {
+    List<String> reasons = const [],
+    bool recommended = false,
+  }) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () {
+            Haptics.tap();
+            Navigator.pop(context, exercise.id);
+          },
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: calmCardDecoration(theme),
+            child: Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: muscleGroupTint(scheme, exercise.muscleGroup),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    equipmentIcon(exercise.equipment),
+                    size: 20,
+                    color: scheme.onSurface,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              exercise.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          if (recommended) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: scheme.primary,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                'Recommended',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: scheme.onPrimary,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${equipmentLabel(exercise.equipment)} · '
+                        '${exercise.muscleGroup}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      if (reasons.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final reason in reasons)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: scheme.primaryContainer,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  reason,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: scheme.onPrimaryContainer,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: 0,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final query = _query.trim().toLowerCase();
+    final all = ref.watch(allExercisesProvider).value ?? const <Exercise>[];
+    final filtered = all
+        .where(
+          (exercise) =>
+              !exercise.archived &&
+              !widget.excludeIds.contains(exercise.id) &&
+              !_suggestedIds.contains(exercise.id) &&
+              (query.isEmpty ||
+                  exercise.name.toLowerCase().contains(query) ||
+                  exercise.muscleGroup.toLowerCase().contains(query) ||
+                  exercise.equipment.label.toLowerCase().contains(query)),
+        )
+        .toList();
+
+    return SizedBox(
+      height: MediaQuery.sizeOf(context).height * 0.85,
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Replace exercise',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Smart picks match the muscle and movement with your '
+                    'kit. Sets and rest stay the same; load and reps come '
+                    'from the new exercise.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+              child: TextField(
+                controller: _searchController,
+                autofocus: true,
+                textInputAction: TextInputAction.search,
+                onChanged: (value) => setState(() => _query = value),
+                decoration: InputDecoration(
+                  hintText: 'Search exercises',
+                  prefixIcon: Icon(
+                    PhosphorIconsRegular.magnifyingGlass,
+                    size: 20,
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  0,
+                  20,
+                  24 + bottomControlInset(context),
+                ),
+                children: [
+                  FutureBuilder<List<ReplacementSuggestion>>(
+                    future: _suggestions,
+                    builder: (context, snapshot) {
+                      final list = snapshot.data;
+                      if (list == null || list.isEmpty) {
+                        return const SizedBox.shrink();
+                      }
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SectionHeader(title: 'Suggested'),
+                          for (var i = 0; i < list.length; i++)
+                            _exerciseRow(
+                              context,
+                              list[i].exercise,
+                              reasons: list[i].reasons,
+                              recommended: i == 0,
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                  const SectionHeader(title: 'All exercises'),
+                  if (filtered.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(
+                        'No exercises match your search.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    )
+                  else
+                    for (final exercise in filtered)
+                      _exerciseRow(context, exercise),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

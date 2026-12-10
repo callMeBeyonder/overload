@@ -1,9 +1,32 @@
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:overload/core/notification_service.dart';
+import 'package:overload/core/theme.dart';
 import 'package:overload/data/database.dart';
 import 'package:overload/data/repository.dart';
 import 'package:overload/domain/models.dart';
+import 'package:overload/state/providers.dart';
+import 'package:overload/ui/home_shell.dart';
+
+class _FakeNotificationService extends NotificationService {
+  @override
+  bool get isSupported => false;
+
+  @override
+  Future<bool> requestPermission() async => false;
+
+  @override
+  Future<void> scheduleRestDone({
+    required Duration duration,
+    required String exerciseName,
+  }) async {}
+
+  @override
+  Future<void> cancelRestDone() async {}
+}
 
 Future<int> _exercise(
   AppDatabase db, {
@@ -241,5 +264,44 @@ void main() {
       repo.replaceSessionExercise(view.sessionExercise.id, legPress),
       throwsA(isA<StateError>()),
     );
+  });
+
+  testWidgets('smart replacement picker opens from the workout menu', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final seededDb = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(seededDb.close);
+    await GymRepository(seededDb).initialize();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(seededDb),
+          notificationServiceProvider.overrideWithValue(
+            _FakeNotificationService(),
+          ),
+        ],
+        child: MaterialApp(theme: AppTheme.light(), home: const HomeShell()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Start workout'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Workout options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Replace exercise'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Suggested'), findsOneWidget);
+    expect(find.text('Recommended'), findsOneWidget);
+    expect(find.text('Search exercises'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

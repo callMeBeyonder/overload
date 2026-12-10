@@ -128,9 +128,50 @@ void main() {
     expect(suggestions.first.reasons, contains('Same muscle'));
     expect(suggestions.first.reasons, contains('You have history'));
     expect(suggestions.first.reasons, contains('Your equipment'));
+    // The picker's "next target" preview comes from the candidate's own
+    // progression record (80 kg carried over, reps progressed).
+    expect(suggestions.first.targetWeight, 80);
+    expect(suggestions.first.targetReps, isNotNull);
     // The chest exercise must not outrank the same-muscle candidates.
     expect(suggestions.first.exercise.muscleGroup, 'Quads');
     expect(suggestions.map((s) => s.exercise.id), isNot(contains(squat)));
+  });
+
+  test('similar-load candidate outranks an oversized one', () async {
+    final squat = await _exercise(
+      db,
+      name: 'Barbell Back Squat',
+      equipment: EquipmentType.barbell,
+      muscleGroup: 'Quads',
+      startingWeight: 40,
+    );
+    // Same muscle and pattern, but no loadable starting point.
+    await _exercise(
+      db,
+      name: 'Hack Squat',
+      equipment: EquipmentType.machine,
+      muscleGroup: 'Quads',
+    );
+    // Same muscle, isolation pattern — but its starting load produces
+    // almost exactly the current exercise's estimated strength signal.
+    final legExtension = await _exercise(
+      db,
+      name: 'Leg Extension',
+      equipment: EquipmentType.machine,
+      muscleGroup: 'Quads',
+      startingWeight: 40,
+    );
+    await repo.ensureActiveBlock(now: DateTime.now());
+
+    final suggestions = await repo.getReplacementSuggestions(
+      squat,
+      excludeExerciseIds: {squat},
+    );
+
+    expect(suggestions.first.exercise.id, legExtension);
+    expect(suggestions.first.reasons, contains('Similar load'));
+    expect(suggestions.first.targetWeight, 40);
+    expect(suggestions.first.targetReps, 8);
   });
 
   test('replacement swaps targets to the substitute prescription', () async {

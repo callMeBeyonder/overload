@@ -2204,10 +2204,21 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     if (view == null) return;
     Haptics.light();
     final excludeIds = {for (final e in detail.exercises) e.exercise.id};
+    // Sets already planned for each muscle in this session (excluding the
+    // slot being replaced) so ranking can penalize piling onto a muscle
+    // that is already heavily trained today.
+    final setsByMuscle = <String, int>{};
+    for (final e in detail.exercises) {
+      if (e.sessionExercise.id == sessionExerciseId) continue;
+      final count = e.sets.where((s) => !s.isWarmup).length;
+      setsByMuscle[e.exercise.muscleGroup] =
+          (setsByMuscle[e.exercise.muscleGroup] ?? 0) + count;
+    }
     final picked = await Navigator.of(context).push<int>(
       _ReplaceExerciseSheet(
         currentExercise: view.exercise,
         excludeIds: excludeIds,
+        sessionSetsByMuscle: setsByMuscle,
       ).asAppSheetRoute<int>(),
     );
     if (picked == null || !mounted) return;
@@ -2664,10 +2675,12 @@ class _ReplaceExerciseSheet extends ConsumerStatefulWidget {
   const _ReplaceExerciseSheet({
     required this.currentExercise,
     required this.excludeIds,
+    this.sessionSetsByMuscle = const {},
   });
 
   final Exercise currentExercise;
   final Set<int> excludeIds;
+  final Map<String, int> sessionSetsByMuscle;
 
   @override
   ConsumerState<_ReplaceExerciseSheet> createState() =>
@@ -2688,6 +2701,7 @@ class _ReplaceExerciseSheetState extends ConsumerState<_ReplaceExerciseSheet> {
         .getReplacementSuggestions(
           widget.currentExercise.id,
           excludeExerciseIds: widget.excludeIds,
+          sessionSetsByMuscle: widget.sessionSetsByMuscle,
         );
     _suggestions.then((list) {
       if (mounted) {
@@ -2707,6 +2721,7 @@ class _ReplaceExerciseSheetState extends ConsumerState<_ReplaceExerciseSheet> {
     Exercise exercise, {
     List<String> reasons = const [],
     bool recommended = false,
+    String? targetSummary,
   }) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -2788,6 +2803,18 @@ class _ReplaceExerciseSheetState extends ConsumerState<_ReplaceExerciseSheet> {
                           color: scheme.onSurfaceVariant,
                         ),
                       ),
+                      if (targetSummary != null) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          targetSummary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                       if (reasons.isNotEmpty) ...[
                         const SizedBox(height: 6),
                         Wrap(
@@ -2921,6 +2948,9 @@ class _ReplaceExerciseSheetState extends ConsumerState<_ReplaceExerciseSheet> {
                               list[i].exercise,
                               reasons: list[i].reasons,
                               recommended: i == 0,
+                              targetSummary: list[i].targetWeight == null
+                                  ? null
+                                  : 'Next: ${loadSummaryFor(list[i].exercise.equipment, list[i].targetWeight, list[i].targetReps ?? list[i].exercise.repMin, list[i].targetRir ?? 3)}',
                             ),
                         ],
                       );

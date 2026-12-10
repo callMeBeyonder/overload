@@ -87,11 +87,21 @@ class ReplacementSuggestion {
     required this.exercise,
     required this.score,
     required this.reasons,
+    this.targetWeight,
+    this.targetReps,
+    this.targetRir,
   });
 
   final Exercise exercise;
   final int score;
   final List<String> reasons;
+
+  /// The candidate's own next prescription (from its progression record or
+  /// starting weight), so the picker can show the actual target alongside
+  /// the ranking reasons. Null when no loadable target exists yet.
+  final double? targetWeight;
+  final int? targetReps;
+  final int? targetRir;
 }
 
 class GymRepository {
@@ -1440,13 +1450,16 @@ class GymRepository {
     int currentExerciseId, {
     Set<int> excludeExerciseIds = const {},
     int limit = 5,
+    Map<String, int> sessionSetsByMuscle = const {},
   }) async {
     final current = await getExercise(currentExerciseId);
     if (current == null) return const [];
     final inventory = await getInventory();
     final candidates = await getExercises();
     final progressRows = await db.select(db.exerciseProgressRows).get();
-    final withProgress = {for (final row in progressRows) row.exerciseId};
+    final progressByExercise = {
+      for (final row in progressRows) row.exerciseId: _mapProgress(row),
+    };
     final sessionRows = await db.select(db.sessionExercises).get();
     final sessionCounts = <int, int>{};
     for (final row in sessionRows) {
@@ -1456,11 +1469,81 @@ class GymRepository {
     final inRoutine = {for (final row in routineRows) row.exerciseId};
     final currentProfile = ExerciseProfile.forExercise(current);
 
+    // Most recent completed session per exercise, for recency scoring.
+    final recentRows = await (db.select(db.sessionExercises).join([
+      innerJoin(
+        db.workoutSessions,
+        db.workoutSessions.id.equalsExp(db.sessionExercises.sessionId),
+      ),
+    ])..where(db.workoutSessions.completedAt.isNotNull())).get();
+    final lastTrainedByExercise = <int, DateTime>{};
+    for (final row in recentRows) {
+      final sessionExercise = row.readTable(db.sessionExercises);
+      final completedAt = row.readTable(db.workoutSessions).completedAt;
+      if (completedAt == null) continue;
+      final existing = lastTrainedByExercise[sessionExercise.exerciseId];
+      if (existing == null || completedAt.isAfter(existing)) {
+        lastTrainedByExercise[sessionExercise.exerciseId] = completedAt;
+      }
+    }
+    final now = DateTime.now();
+
     bool equipmentUsable(EquipmentType equipment) => switch (equipment) {
       EquipmentType.barbell => inventory.barbellLadder.maxLoad > 0,
       EquipmentType.dumbbell => inventory.dumbbells.isNotEmpty,
       _ => true,
     };
+
+    String muscleFamily(String group) {
+      final g = group.trim().toLowerCase();
+      if (g.contains('quad') ||
+          g.contains('hamstring') ||
+          g.contains('glut') ||
+          g.contains('calf') ||
+          g.contains('adductor') ||
+          g.contains('leg')) {
+        return 'legs';
+      }
+      if (g.contains('rear') ||
+          g.contains('back') ||
+          g.contains('bicep') ||
+          g.contains('trap') ||
+          g.contains('lat')) {
+        return 'pull';
+      }
+      if (g.contains('chest') ||
+          g.contains('shoulder') ||
+          g.contains('tricep') ||
+          g.contains('delt')) {
+        return 'push';
+      }
+      if (g.contains('core') || g.contains('ab')) return 'core';
+      return g;
+    }
+
+    String patternFamily(MovementPattern pattern) => switch (pattern) {
+      MovementPattern.squat || MovementPattern.hinge => 'lower',
+      MovementPattern.horizontalPush || MovementPattern.verticalPush => 'push',
+      MovementPattern.horizontalPull || MovementPattern.verticalPull => 'pull',
+      _ => pattern.name,
+    };
+
+    double? estimatedE1rm(Exercise exercise, ExerciseProgress? progress) {
+      final weight = progress?.nextWeight ?? exercise.startingWeight;
+      if (weight == null || weight <= 0) return null;
+      final reps = progress != null && progress.nextReps.isNotEmpty
+          ? progress.nextReps.first
+          : ((exercise.repMin + exercise.repMax) / 2).round();
+      final rir = progress != null && progress.nextRirs.isNotEmpty
+          ? progress.nextRirs.first
+          : 3;
+      final e1rm = rirAdjustedE1Rm(weight: weight, reps: reps, rir: rir);
+      return e1rm > 0 ? e1rm : null;
+    }
+
+    final currentE1rm = estimatedE1rm(current, progressByExercise[current.id]);
+    final currentFamily = muscleFamily(current.muscleGroup);
+    final currentPatternFamily = patternFamily(currentProfile.pattern);
 
     final scored = <ReplacementSuggestion>[];
     for (final exercise in candidates) {
@@ -1471,21 +1554,31 @@ class GymRepository {
       }
       var score = 0;
       final reasons = <String>[];
-      if (exercise.muscleGroup.trim().toLowerCase() ==
-          current.muscleGroup.trim().toLowerCase()) {
+      final sameMuscle =
+          exercise.muscleGroup.trim().toLowerCase() ==
+          current.muscleGroup.trim().toLowerCase();
+      if (sameMuscle) {
         score += 40;
         reasons.add('Same muscle');
+      } else if (muscleFamily(exercise.muscleGroup) == currentFamily &&
+          currentFamily.isNotEmpty) {
+        score += 18;
+        reasons.add('Close muscle group');
       }
       final profile = ExerciseProfile.forExercise(exercise);
       if (profile.pattern == currentProfile.pattern &&
           profile.pattern != MovementPattern.unknown) {
         score += 15;
         reasons.add('Similar movement');
+      } else if (patternFamily(profile.pattern) == currentPatternFamily &&
+          profile.pattern != MovementPattern.unknown) {
+        score += 8;
       } else if (profile.compound == currentProfile.compound &&
           profile.unilateral == currentProfile.unilateral) {
         score += 5;
       }
-      if (withProgress.contains(exercise.id)) {
+      final progress = progressByExercise[exercise.id];
+      if (progress != null) {
         score += 25;
         reasons.add('You have history');
       } else if ((sessionCounts[exercise.id] ?? 0) > 0) {
@@ -1505,13 +1598,64 @@ class GymRepository {
       if (exercise.equipment == current.equipment) score += 5;
       if (inRoutine.contains(exercise.id)) {
         score += 5;
-        if (reasons.length < 3) reasons.add('In your routines');
+      }
+      // Stimulus equivalence: candidates whose estimated strength signal
+      // is close to the exercise being replaced need the least guessing.
+      final candidateE1rm = estimatedE1rm(exercise, progress);
+      if (currentE1rm != null && candidateE1rm != null) {
+        final ratio = candidateE1rm / currentE1rm;
+        if (ratio >= 0.8 && ratio <= 1.25) {
+          score += 15;
+          reasons.add('Similar load');
+        } else if (ratio >= 0.65 && ratio <= 1.5) {
+          score += 8;
+        } else if (ratio < 0.5 || ratio > 2) {
+          score -= 10;
+        }
+      }
+      // Recency: something trained in the last month needs no re-learning.
+      final lastTrained = lastTrainedByExercise[exercise.id];
+      if (lastTrained != null) {
+        final days = now.difference(lastTrained).inDays;
+        if (days <= 30) {
+          score += days <= 7 ? 15 : 10;
+          if (reasons.length < 4) reasons.add('Trained recently');
+        }
+      }
+      // Rep-range overlap keeps the stimulus in the same zone.
+      final overlap =
+          math.min(exercise.repMax, current.repMax) -
+          math.max(exercise.repMin, current.repMin) +
+          1;
+      if (overlap >= 3) score += 8;
+      // Fatigued-muscle penalty: if today's other exercises already hammer
+      // this muscle, prefer something fresher (but never penalize filling
+      // the exact slot being replaced).
+      if (!sameMuscle &&
+          (sessionSetsByMuscle[exercise.muscleGroup] ?? 0) >= 6) {
+        score -= 10;
+      }
+      // The candidate's own next target, shown in the picker.
+      double? targetWeight;
+      int? targetReps;
+      int? targetRir;
+      if (progress?.nextWeight != null) {
+        targetWeight = progress!.nextWeight;
+        targetReps = progress.nextReps.isEmpty ? null : progress.nextReps.first;
+        targetRir = progress.nextRirs.isEmpty ? null : progress.nextRirs.first;
+      } else if (exercise.startingWeight != null) {
+        targetWeight = exercise.startingWeight;
+        targetReps = ((exercise.repMin + exercise.repMax) / 2).round();
+        targetRir = 3;
       }
       scored.add(
         ReplacementSuggestion(
           exercise: exercise,
           score: score,
-          reasons: reasons,
+          reasons: reasons.length > 5 ? reasons.take(5).toList() : reasons,
+          targetWeight: targetWeight,
+          targetReps: targetReps,
+          targetRir: targetRir,
         ),
       );
     }

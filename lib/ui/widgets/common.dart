@@ -31,6 +31,34 @@ IconData equipmentIcon(EquipmentType equipment) {
   }
 }
 
+/// Tonal tile background by muscle group (push = green tint, pull = blue
+/// tint, legs = strongest neutral, everything else = standard fill).
+/// Colour-codes exercise tiles at a glance without imagery.
+Color muscleGroupTint(ColorScheme scheme, String muscleGroup) {
+  final group = muscleGroup.toLowerCase();
+  if (group.contains('rear') ||
+      group.contains('back') ||
+      group.contains('bicep') ||
+      group.contains('trap') ||
+      group.contains('lat')) {
+    return scheme.tertiaryContainer;
+  }
+  if (group.contains('chest') ||
+      group.contains('shoulder') ||
+      group.contains('tricep') ||
+      group.contains('delt')) {
+    return scheme.primaryContainer;
+  }
+  if (group.contains('quad') ||
+      group.contains('hamstring') ||
+      group.contains('glut') ||
+      group.contains('calf') ||
+      group.contains('adductor')) {
+    return scheme.surfaceContainerHighest;
+  }
+  return scheme.surfaceContainer;
+}
+
 class SectionHeader extends StatelessWidget {
   const SectionHeader({super.key, required this.title, this.action});
 

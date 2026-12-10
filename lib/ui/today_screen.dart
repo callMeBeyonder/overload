@@ -924,13 +924,13 @@ class _PreviewRow extends StatelessWidget {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: scheme.surfaceContainer,
+                  color: muscleGroupTint(scheme, exercise.muscleGroup),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
                   equipmentIcon(exercise.equipment),
                   size: 19,
-                  color: scheme.onSurfaceVariant,
+                  color: scheme.onSurface,
                 ),
               ),
               const SizedBox(width: 11),

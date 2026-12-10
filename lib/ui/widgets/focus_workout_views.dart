@@ -249,7 +249,7 @@ class FocusHero extends StatelessWidget {
                   lastTimeLabel!,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
+                  style: theme.textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                     fontWeight: FontWeight.w600,
                     letterSpacing: 0,
@@ -1157,7 +1157,11 @@ class FocusRestView extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.displaySmall?.copyWith(
+                            // Rest remaining is the one number that must be
+                            // readable at arm's length.
+                            fontSize: 34,
                             fontWeight: FontWeight.w700,
+                            letterSpacing: -0.5,
                             height: 1,
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),

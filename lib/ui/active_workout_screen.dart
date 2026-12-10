@@ -1963,8 +1963,30 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
         .where((set) => set.completed && !set.isWarmup)
         .toList();
     if (working.isEmpty) return null;
-    final set = working.first;
-    return 'Last time ${loadSummaryFor(exercise.equipment, set.actualWeight ?? set.targetWeight, set.actualReps ?? set.targetReps, set.actualRir ?? set.targetRir)}';
+    final first = working.first;
+    final weight = first.actualWeight ?? first.targetWeight;
+    if (weight == null && exercise.equipment != EquipmentType.bodyweight) {
+      return 'Last time ${loadSummaryFor(exercise.equipment, weight, first.actualReps ?? first.targetReps, first.actualRir ?? first.targetRir)}';
+    }
+    // One compact previous-performance line for every set of the last
+    // session (competitors show this at the point of logging, not buried):
+    // "Last time 40 kg × 8, 8, 8 @RIR 2".
+    final String weightText;
+    final String unit;
+    if (exercise.equipment == EquipmentType.bodyweight) {
+      final added = weight ?? 0;
+      weightText = added <= 0 ? 'BW' : '+${formatWeight(added)}';
+      unit = added <= 0 ? '' : ' kg added';
+    } else {
+      weightText = formatWeight(weight);
+      unit = exercise.equipment == EquipmentType.dumbbell ? ' kg/hand' : ' kg';
+    }
+    final reps = [for (final set in working) set.actualReps ?? set.targetReps];
+    final rirs = [for (final set in working) set.actualRir ?? set.targetRir];
+    final rirText = rirs.every((rir) => rir == rirs.first)
+        ? ' @RIR ${rirs.first}'
+        : '';
+    return 'Last time $weightText$unit × ${reps.join(', ')}$rirText';
   }
 
   String? _repDeltaLabel(List<SetLog> last, int targetReps) {
@@ -2451,7 +2473,12 @@ class _ExerciseStripState extends State<_ExerciseStrip> {
                   width: 122,
                   padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
                   decoration: BoxDecoration(
-                    color: current ? scheme.primaryContainer : scheme.surface,
+                    color: current
+                        ? scheme.primaryContainer
+                        : muscleGroupTint(
+                            scheme,
+                            exercise.exercise.muscleGroup,
+                          ),
                     border: Border.all(
                       color: current ? scheme.primary : scheme.outlineVariant,
                       width: current ? 1.5 : 1,

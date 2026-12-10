@@ -259,7 +259,10 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                                   decoration: BoxDecoration(
                                     color: exercise.archived
                                         ? scheme.surfaceContainerHighest
-                                        : scheme.primaryContainer,
+                                        : muscleGroupTint(
+                                            scheme,
+                                            exercise.muscleGroup,
+                                          ),
                                     borderRadius: BorderRadius.circular(16),
                                   ),
                                   child: Icon(
@@ -267,7 +270,7 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                                     size: 20,
                                     color: exercise.archived
                                         ? scheme.onSurfaceVariant
-                                        : scheme.onPrimaryContainer,
+                                        : scheme.onSurface,
                                   ),
                                 ),
                                 const SizedBox(width: 12),

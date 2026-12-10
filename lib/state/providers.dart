@@ -453,3 +453,21 @@ final bestSetsByRepsProvider = FutureProvider.family<List<BestSetByReps>, int>((
   ref.watch(exerciseVersionProvider);
   return ref.watch(repositoryProvider).getBestSetsByReps(exerciseId);
 });
+
+final bodyweightProvider = FutureProvider<List<BodyweightEntry>>((ref) async {
+  ref.watch(workoutVersionProvider);
+  return ref.watch(repositoryProvider).getBodyweightEntries();
+});
+
+final progressPhotosProvider = FutureProvider<List<ProgressPhoto>>((ref) async {
+  ref.watch(workoutVersionProvider);
+  return ref.watch(repositoryProvider).getProgressPhotos();
+});
+
+final muscleWeekStatsProvider = FutureProvider<Map<String, MuscleWeekStats>>((
+  ref,
+) async {
+  ref.watch(workoutVersionProvider);
+  ref.watch(appClockProvider);
+  return ref.watch(repositoryProvider).getMuscleWeekStats();
+});

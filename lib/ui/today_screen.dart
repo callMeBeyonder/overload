@@ -235,6 +235,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                       _RecoveryStrip(lastTrained: muscleLastTrained),
                       const SizedBox(height: 18),
                       _WeekCard(history: history, streakWeeks: streakWeeks),
+                      const _WeeklyRecapCard(),
                       const SizedBox(height: 20),
                       if (data.unfinished != null)
                         _ResumeCard(
@@ -618,6 +619,172 @@ class _WeekMetric extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _WeeklyRecapCard extends ConsumerWidget {
+  const _WeeklyRecapCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final history =
+        ref.watch(historyProvider).value ?? const <WorkoutSummary>[];
+    final muscleStats = ref.watch(muscleWeekStatsProvider).value;
+
+    final thisMonday = _mondayOf(DateTime.now());
+    final lastMonday = thisMonday.subtract(const Duration(days: 7));
+
+    var thisWorkouts = 0;
+    var thisSets = 0;
+    var thisVolume = 0.0;
+    var lastWorkouts = 0;
+    var lastSets = 0;
+    var lastVolume = 0.0;
+
+    for (final summary in history) {
+      final monday = _mondayOf(summary.date);
+      if (monday == thisMonday) {
+        thisWorkouts += 1;
+        thisSets += summary.setsDone;
+        thisVolume += summary.volume;
+      } else if (monday == lastMonday) {
+        lastWorkouts += 1;
+        lastSets += summary.setsDone;
+        lastVolume += summary.volume;
+      }
+    }
+
+    if (thisWorkouts == 0 && lastWorkouts == 0) {
+      return const SizedBox.shrink();
+    }
+
+    // Most-trained muscle this week, ranked by volume.
+    String? topMuscleLine;
+    if (muscleStats != null && muscleStats.isNotEmpty) {
+      var topVolume = double.negativeInfinity;
+      var topSets = 0;
+      String? topMuscle;
+      for (final entry in muscleStats.entries) {
+        if (entry.value.volume > topVolume) {
+          topVolume = entry.value.volume.toDouble();
+          topSets = entry.value.sets;
+          topMuscle = entry.key;
+        }
+      }
+      if (topMuscle != null) {
+        topMuscleLine =
+            'Most trained: $topMuscle · $topSets '
+            '${topSets == 1 ? 'set' : 'sets'}';
+      }
+    }
+
+    final showChip = lastVolume > 0;
+    final pct = showChip
+        ? ((thisVolume - lastVolume) / lastVolume * 100).round()
+        : 0;
+    final chipLabel = pct > 0
+        ? '+$pct%'
+        : pct < 0
+        ? '$pct%'
+        : '—';
+    final chipColor = pct > 0 ? scheme.primary : scheme.onSurfaceVariant;
+
+    String metricLine(int workouts, int sets, double volume) =>
+        '$workouts ${workouts == 1 ? 'workout' : 'workouts'} · '
+        '$sets ${sets == 1 ? 'set' : 'sets'} · ${formatVolume(volume)}';
+
+    Widget weekRow(String label, String metric, {required bool current}) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 92,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: current ? scheme.onSurface : scheme.onSurfaceVariant,
+                fontWeight: current ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              metric,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: current ? scheme.onSurface : scheme.onSurfaceVariant,
+                fontWeight: current ? FontWeight.w600 : FontWeight.w500,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          if (!current && showChip) ...[
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainer,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                chipLabel,
+                maxLines: 1,
+                softWrap: false,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: chipColor,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: calmCardDecoration(theme),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Weekly recap',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 12),
+            weekRow(
+              'This week',
+              metricLine(thisWorkouts, thisSets, thisVolume),
+              current: true,
+            ),
+            const SizedBox(height: 8),
+            weekRow(
+              'Last week',
+              metricLine(lastWorkouts, lastSets, lastVolume),
+              current: false,
+            ),
+            if (topMuscleLine != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                topMuscleLine,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

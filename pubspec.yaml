@@ -48,6 +48,8 @@ dependencies:
   package_info_plus: ^10.2.2
   pub_semver: ^2.2.1
   stupid_simple_sheet: ^0.0.2
+  image_picker: ^1.2.3
+  path_provider: ^2.1.5
 
 dev_dependencies:
   flutter_test:

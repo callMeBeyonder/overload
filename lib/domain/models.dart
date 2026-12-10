@@ -624,3 +624,35 @@ class PersonalRecords extends Equatable {
     bestVolume,
   ];
 }
+
+class BodyweightEntry extends Equatable {
+  const BodyweightEntry({
+    required this.id,
+    required this.date,
+    required this.weightKg,
+  });
+
+  final int id;
+  final DateTime date;
+  final double weightKg;
+
+  @override
+  List<Object?> get props => [id, date, weightKg];
+}
+
+class ProgressPhoto extends Equatable {
+  const ProgressPhoto({
+    required this.id,
+    required this.fileName,
+    required this.date,
+    this.weightKg,
+  });
+
+  final int id;
+  final String fileName;
+  final DateTime date;
+  final double? weightKg;
+
+  @override
+  List<Object?> get props => [id, fileName, date, weightKg];
+}

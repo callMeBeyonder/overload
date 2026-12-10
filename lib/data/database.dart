@@ -122,6 +122,21 @@ class ExerciseProgressRows extends Table {
   Set<Column> get primaryKey => {exerciseId};
 }
 
+@DataClassName('BodyweightEntryRow')
+class BodyweightEntries extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  DateTimeColumn get date => dateTime()();
+  RealColumn get weightKg => real()();
+}
+
+@DataClassName('ProgressPhotoRow')
+class ProgressPhotos extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get fileName => text()();
+  DateTimeColumn get date => dateTime()();
+  RealColumn get weightKg => real().nullable()();
+}
+
 @DataClassName('AppSettingRow')
 class AppSettings extends Table {
   TextColumn get key => text()();
@@ -142,6 +157,8 @@ class AppSettings extends Table {
     SetLogs,
     ExerciseProgressRows,
     AppSettings,
+    BodyweightEntries,
+    ProgressPhotos,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -150,7 +167,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration {
@@ -267,6 +284,10 @@ class AppDatabase extends _$AppDatabase {
             sessionExercises,
             sessionExercises.supersetGroup,
           );
+        }
+        if (from < 9) {
+          await migrator.createTable(bodyweightEntries);
+          await migrator.createTable(progressPhotos);
         }
       },
       beforeOpen: (details) async {

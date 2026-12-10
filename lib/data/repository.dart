@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../core/changelog.dart';
 import '../core/performance_trace.dart';
@@ -78,6 +80,26 @@ class BestSetByReps {
   @override
   String toString() =>
       'BestSetByReps(reps: $reps, weight: $weight, e1rm: $e1rm)';
+}
+
+/// Weekly set count and volume for one muscle group; see
+/// [GymRepository.getMuscleWeekStats].
+class MuscleWeekStats {
+  const MuscleWeekStats({required this.sets, required this.volume});
+
+  final int sets;
+  final double volume;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MuscleWeekStats && sets == other.sets && volume == other.volume;
+
+  @override
+  int get hashCode => Object.hash(sets, volume);
+
+  @override
+  String toString() => 'MuscleWeekStats(sets: $sets, volume: $volume)';
 }
 
 /// A ranked mid-workout replacement candidate with human-readable reasons
@@ -2465,6 +2487,169 @@ class GymRepository {
     final result = bestByReps.values.toList()
       ..sort((a, b) => a.reps.compareTo(b.reps));
     return result;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Analytics: bodyweight, progress photos, weekly muscle stats
+  // ---------------------------------------------------------------------------
+
+  BodyweightEntry _mapBodyweightEntry(BodyweightEntryRow row) {
+    return BodyweightEntry(id: row.id, date: row.date, weightKg: row.weightKg);
+  }
+
+  ProgressPhoto _mapProgressPhoto(ProgressPhotoRow row) {
+    return ProgressPhoto(
+      id: row.id,
+      fileName: row.fileName,
+      date: row.date,
+      weightKg: row.weightKg,
+    );
+  }
+
+  Future<List<BodyweightEntry>> getBodyweightEntries() async {
+    final rows =
+        await (db.select(db.bodyweightEntries)..orderBy([
+              (table) => OrderingTerm.desc(table.date),
+              (table) => OrderingTerm.desc(table.id),
+            ]))
+            .get();
+    return rows.map(_mapBodyweightEntry).toList();
+  }
+
+  Future<int> addBodyweightEntry({
+    required DateTime date,
+    required double weightKg,
+  }) {
+    return db
+        .into(db.bodyweightEntries)
+        .insert(
+          BodyweightEntriesCompanion.insert(date: date, weightKg: weightKg),
+        );
+  }
+
+  Future<void> deleteBodyweightEntry(int id) async {
+    await (db.delete(
+      db.bodyweightEntries,
+    )..where((table) => table.id.equals(id))).go();
+  }
+
+  Future<List<ProgressPhoto>> getProgressPhotos() async {
+    final rows =
+        await (db.select(db.progressPhotos)..orderBy([
+              (table) => OrderingTerm.desc(table.date),
+              (table) => OrderingTerm.desc(table.id),
+            ]))
+            .get();
+    return rows.map(_mapProgressPhoto).toList();
+  }
+
+  Future<Directory> get progressPhotosDirectory async {
+    final docs = await getApplicationDocumentsDirectory();
+    final dir = Directory('${docs.path}/progress_photos');
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    return dir;
+  }
+
+  Future<String> progressPhotoPath(ProgressPhoto photo) async {
+    final dir = await progressPhotosDirectory;
+    return '${dir.path}/${photo.fileName}';
+  }
+
+  Future<ProgressPhoto> addProgressPhoto({
+    required String sourcePath,
+    required DateTime date,
+    double? weightKg,
+  }) async {
+    final dir = await progressPhotosDirectory;
+    final baseName = sourcePath.split(RegExp(r'[\\/]')).last;
+    final fileName = '${DateTime.now().millisecondsSinceEpoch}_$baseName';
+    await File(sourcePath).copy('${dir.path}/$fileName');
+    final id = await db
+        .into(db.progressPhotos)
+        .insert(
+          ProgressPhotosCompanion.insert(
+            fileName: fileName,
+            date: date,
+            weightKg: Value(weightKg),
+          ),
+        );
+    return ProgressPhoto(
+      id: id,
+      fileName: fileName,
+      date: date,
+      weightKg: weightKg,
+    );
+  }
+
+  Future<void> deleteProgressPhoto(int id) async {
+    final row = await (db.select(
+      db.progressPhotos,
+    )..where((table) => table.id.equals(id))).getSingleOrNull();
+    if (row != null) {
+      final dir = await progressPhotosDirectory;
+      final file = File('${dir.path}/${row.fileName}');
+      if (await file.exists()) {
+        await file.delete();
+      }
+    }
+    await (db.delete(
+      db.progressPhotos,
+    )..where((table) => table.id.equals(id))).go();
+  }
+
+  /// Weekly sets and volume per muscle group from completed non-warmup
+  /// sets in sessions completed at or after [since] (default: 7 days ago).
+  /// Only sets with both actual weight and actual reps contribute.
+  Future<Map<String, MuscleWeekStats>> getMuscleWeekStats({
+    DateTime? since,
+  }) async {
+    final effectiveSince =
+        since ?? DateTime.now().subtract(const Duration(days: 7));
+    final query =
+        db.select(db.setLogs).join([
+          innerJoin(
+            db.sessionExercises,
+            db.sessionExercises.id.equalsExp(db.setLogs.sessionExerciseId),
+          ),
+          innerJoin(
+            db.exercises,
+            db.exercises.id.equalsExp(db.sessionExercises.exerciseId),
+          ),
+          innerJoin(
+            db.workoutSessions,
+            db.workoutSessions.id.equalsExp(db.sessionExercises.sessionId),
+          ),
+        ])..where(
+          db.setLogs.completed.equals(true) &
+              db.setLogs.isWarmup.equals(false) &
+              db.workoutSessions.completedAt.isNotNull() &
+              db.workoutSessions.completedAt.isBiggerOrEqualValue(
+                effectiveSince,
+              ),
+        );
+    final rows = await query.get();
+    final setsByMuscle = <String, int>{};
+    final volumeByMuscle = <String, double>{};
+    for (final row in rows) {
+      final muscleGroup = row.readTable(db.exercises).muscleGroup.trim();
+      if (muscleGroup.isEmpty) continue;
+      final set = row.readTable(db.setLogs);
+      final weight = set.actualWeight;
+      final reps = set.actualReps;
+      if (weight == null || reps == null) continue;
+      setsByMuscle[muscleGroup] = (setsByMuscle[muscleGroup] ?? 0) + 1;
+      volumeByMuscle[muscleGroup] =
+          (volumeByMuscle[muscleGroup] ?? 0) + weight * reps;
+    }
+    return {
+      for (final entry in setsByMuscle.entries)
+        entry.key: MuscleWeekStats(
+          sets: entry.value,
+          volume: volumeByMuscle[entry.key] ?? 0,
+        ),
+    };
   }
 }
 

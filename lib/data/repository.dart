@@ -104,6 +104,24 @@ class MuscleWeekStats {
   String toString() => 'MuscleWeekStats(sets: $sets, volume: $volume)';
 }
 
+/// Lightweight (session id, completion date) pair for the History calendar,
+/// which needs every workout day without loading full summaries.
+class WorkoutDateEntry {
+  const WorkoutDateEntry({required this.sessionId, required this.date});
+
+  final int sessionId;
+  final DateTime date;
+
+  @override
+  bool operator ==(Object other) =>
+      other is WorkoutDateEntry &&
+      other.sessionId == sessionId &&
+      other.date == date;
+
+  @override
+  int get hashCode => Object.hash(sessionId, date);
+}
+
 /// A ranked mid-workout replacement candidate with human-readable reasons
 /// (built by [GymRepository.getReplacementSuggestions]).
 class ReplacementSuggestion {
@@ -138,6 +156,8 @@ class GymRepository {
   static const equipmentKey = 'equipment';
   static const defaultRestKey = 'default_rest_seconds';
   static const changelogSeenVersionKey = 'changelog_seen_version';
+  static const healthConnectKey = 'health_connect_enabled';
+  static const healthLastSyncKey = 'health_last_sync_at';
 
   Future<void> initialize() async {
     await seedIfNeeded(db);
@@ -200,6 +220,24 @@ class GymRepository {
 
   Future<void> setNotificationsEnabled(bool enabled) async {
     await _setSetting(notificationsKey, enabled ? 'true' : 'false');
+  }
+
+  Future<bool> getHealthConnectEnabled() async {
+    return (await _getSetting(healthConnectKey)) == 'true';
+  }
+
+  Future<void> setHealthConnectEnabled(bool enabled) async {
+    await _setSetting(healthConnectKey, enabled ? 'true' : 'false');
+  }
+
+  Future<DateTime?> getHealthLastSyncAt() async {
+    final raw = await _getSetting(healthLastSyncKey);
+    final millis = int.tryParse(raw ?? '');
+    return millis == null ? null : DateTime.fromMillisecondsSinceEpoch(millis);
+  }
+
+  Future<void> setHealthLastSyncAt(DateTime at) async {
+    await _setSetting(healthLastSyncKey, '${at.millisecondsSinceEpoch}');
   }
 
   Future<int> getDefaultRestSeconds() async {
@@ -2228,6 +2266,20 @@ class GymRepository {
               ..orderBy([(table) => OrderingTerm.asc(table.setNumber)]))
             .get();
     return setRows.map(_mapSetLog).toList();
+  }
+
+  /// Every completed session's (id, date), newest first, for calendar grids.
+  Future<List<WorkoutDateEntry>> getWorkoutDateIndex() async {
+    final rows =
+        await (db.select(db.workoutSessions)
+              ..where((table) => table.completedAt.isNotNull())
+              ..orderBy([(table) => OrderingTerm.desc(table.completedAt)]))
+            .get();
+    return rows
+        .map(
+          (row) => WorkoutDateEntry(sessionId: row.id, date: row.completedAt!),
+        )
+        .toList();
   }
 
   Future<List<WorkoutSummary>> getRecentWorkouts({

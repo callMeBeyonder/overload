@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -8,6 +9,8 @@ import '../core/phosphor_icons.dart';
 
 import '../core/format.dart';
 import '../core/haptics.dart';
+import '../data/repository.dart';
+import '../domain/body_stats.dart';
 import '../domain/models.dart';
 import '../state/providers.dart';
 import 'session_detail_screen.dart';
@@ -172,7 +175,9 @@ class _HistoryBodyState extends ConsumerState<HistoryBody> {
                 sliver: SliverToBoxAdapter(child: _VolumeLandmarksCard()),
               ),
               if (_calendar)
-                _HistoryCalendar(sessions: sessions)
+                _HistoryCalendar(
+                  dates: ref.watch(workoutDateIndexProvider).value ?? const [],
+                )
               else
                 for (final entry in groups.entries) ...[
                   SliverToBoxAdapter(
@@ -246,9 +251,9 @@ class _HistoryBodyState extends ConsumerState<HistoryBody> {
 }
 
 class _HistoryCalendar extends StatefulWidget {
-  const _HistoryCalendar({required this.sessions});
+  const _HistoryCalendar({required this.dates});
 
-  final List<WorkoutSummary> sessions;
+  final List<WorkoutDateEntry> dates;
 
   @override
   State<_HistoryCalendar> createState() => _HistoryCalendarState();
@@ -265,11 +270,10 @@ class _HistoryCalendarState extends State<_HistoryCalendar> {
     final today = DateTime(now.year, now.month, now.day);
     final isCurrentMonth = _month.year == now.year && _month.month == now.month;
 
-    final byDay = <String, WorkoutSummary>{};
-    for (final session in widget.sessions) {
-      final key =
-          '${session.date.year}-${session.date.month}-${session.date.day}';
-      byDay.putIfAbsent(key, () => session);
+    final byDay = <String, WorkoutDateEntry>{};
+    for (final entry in widget.dates) {
+      final key = '${entry.date.year}-${entry.date.month}-${entry.date.day}';
+      byDay.putIfAbsent(key, () => entry);
     }
 
     final leadingBlanks = DateTime(_month.year, _month.month, 1).weekday - 1;
@@ -357,8 +361,8 @@ class _HistoryCalendarState extends State<_HistoryCalendar> {
               final day = index - leadingBlanks + 1;
               final date = DateTime(_month.year, _month.month, day);
               final key = '${date.year}-${date.month}-${date.day}';
-              final session = byDay[key];
-              final isWorkout = session != null;
+              final entry = byDay[key];
+              final isWorkout = entry != null;
               final isToday = date == today;
               final circle = Container(
                 width: 44,
@@ -393,7 +397,7 @@ class _HistoryCalendarState extends State<_HistoryCalendar> {
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) =>
-                        SessionDetailScreen(sessionId: session.sessionId),
+                        SessionDetailScreen(sessionId: entry.sessionId),
                   ),
                 ),
                 child: Center(child: circle),
@@ -805,39 +809,60 @@ class _BodyCard extends ConsumerWidget {
             ),
           );
         }
-        return SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (var i = 0; i < sorted.length; i++) ...[
-                if (i > 0) const SizedBox(width: 8),
-                GestureDetector(
-                  onTap: () => _showPhoto(context, ref, sorted[i], directory),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Image.file(
-                      File(_joinPath(directory, sorted[i].fileName)),
-                      width: 72,
-                      height: 72,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) => Container(
-                        width: 72,
-                        height: 72,
-                        alignment: Alignment.center,
-                        color: scheme.surfaceContainer,
-                        child: Text(
-                          '—',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
+        final ascending = [...sorted]..sort((a, b) => a.date.compareTo(b.date));
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var i = 0; i < sorted.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    GestureDetector(
+                      onTap: () =>
+                          _showPhoto(context, ref, sorted[i], directory),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.file(
+                          File(_joinPath(directory, sorted[i].fileName)),
+                          width: 72,
+                          height: 72,
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stackTrace) =>
+                              Container(
+                                width: 72,
+                                height: 72,
+                                alignment: Alignment.center,
+                                color: scheme.surfaceContainer,
+                                child: Text(
+                                  '—',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
                         ),
                       ),
                     ),
+                  ],
+                ],
+              ),
+            ),
+            if (sorted.length >= 2) ...[
+              const SizedBox(height: 4),
+              TextButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => _PhotoCompareDialog(
+                    photos: ascending,
+                    directory: directory,
                   ),
                 ),
-              ],
+                child: const Text('Compare photos'),
+              ),
             ],
-          ),
+          ],
         );
       },
     );
@@ -920,6 +945,39 @@ class _BodyCard extends ConsumerWidget {
       subtext = 'last logged ${days < 0 ? 0 : days}d ago';
     }
 
+    final weeks = weeklyBodyweightAverages(entries);
+    var weeksMinY = 0.0;
+    var weeksMaxY = 0.0;
+    if (weeks.isNotEmpty) {
+      final values = weeks.map((week) => week.avgKg);
+      weeksMinY = (values.reduce((a, b) => a < b ? a : b) - 1).clamp(
+        0.1,
+        double.infinity,
+      );
+      weeksMaxY = values.reduce((a, b) => a > b ? a : b) + 1;
+    }
+
+    final historiesByExerciseId = <int, List<ExerciseHistoryPoint>>{
+      for (final lift in liftsWithBest)
+        lift.exercise.id:
+            ref.watch(exerciseHistoryProvider(lift.exercise.id)).value ??
+            const [],
+    };
+    final strengthSeries = strengthScoreSeries(
+      entries: entries,
+      historiesByExerciseId: historiesByExerciseId,
+    );
+    var strengthMinY = 0.0;
+    var strengthMaxY = 0.0;
+    if (strengthSeries.isNotEmpty) {
+      final values = strengthSeries.map((point) => point.score);
+      strengthMinY = (values.reduce((a, b) => a < b ? a : b) - 1).clamp(
+        0.1,
+        double.infinity,
+      );
+      strengthMaxY = values.reduce((a, b) => a > b ? a : b) + 1;
+    }
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: calmCardDecoration(theme),
@@ -987,6 +1045,166 @@ class _BodyCard extends ConsumerWidget {
               ),
             ),
           ],
+          if (weeks.length >= 2) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Weekly average bodyweight',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${weeks.last.avgKg - weeks.first.avgKg >= 0 ? '+' : ''}'
+                  '${(weeks.last.avgKg - weeks.first.avgKg).toStringAsFixed(1)} kg',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 110,
+              child: LineChart(
+                LineChartData(
+                  minX: 0,
+                  maxX: (weeks.length - 1).toDouble(),
+                  minY: weeksMinY,
+                  maxY: weeksMaxY,
+                  lineTouchData: const LineTouchData(enabled: false),
+                  gridData: const FlGridData(show: false),
+                  borderData: FlBorderData(show: false),
+                  titlesData: FlTitlesData(
+                    topTitles: const AxisTitles(),
+                    leftTitles: const AxisTitles(),
+                    rightTitles: const AxisTitles(),
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 22,
+                        interval: 1,
+                        getTitlesWidget: (value, meta) {
+                          final index = value.round();
+                          final middle = weeks.length ~/ 2;
+                          if (index < 0 ||
+                              index >= weeks.length ||
+                              (index != 0 &&
+                                  index != middle &&
+                                  index != weeks.length - 1)) {
+                            return const SizedBox.shrink();
+                          }
+                          return SideTitleWidget(
+                            meta: meta,
+                            space: 4,
+                            child: Text(
+                              formatMonth(weeks[index].weekStart),
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  lineBarsData: [
+                    LineChartBarData(
+                      spots: [
+                        for (var i = 0; i < weeks.length; i++)
+                          FlSpot(i.toDouble(), weeks[i].avgKg),
+                      ],
+                      isCurved: true,
+                      preventCurveOverShooting: true,
+                      isStrokeCapRound: true,
+                      color: scheme.primary,
+                      barWidth: 2,
+                      dotData: FlDotData(
+                        getDotPainter: (spot, percent, barData, index) =>
+                            FlDotCirclePainter(
+                              radius: 2.5,
+                              color: scheme.primary,
+                              strokeWidth: 1.5,
+                              strokeColor: scheme.surface,
+                            ),
+                      ),
+                    ),
+                  ],
+                ),
+                duration: Duration.zero,
+              ),
+            ),
+          ],
+          if (strengthSeries.length >= 2) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Strength score trend',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 90,
+              child: LineChart(
+                LineChartData(
+                  minX: 0,
+                  maxX: (strengthSeries.length - 1).toDouble(),
+                  minY: strengthMinY,
+                  maxY: strengthMaxY,
+                  lineTouchData: const LineTouchData(enabled: false),
+                  gridData: const FlGridData(show: false),
+                  borderData: FlBorderData(show: false),
+                  titlesData: FlTitlesData(
+                    topTitles: const AxisTitles(),
+                    leftTitles: const AxisTitles(),
+                    rightTitles: const AxisTitles(),
+                    bottomTitles: const AxisTitles(),
+                  ),
+                  lineBarsData: [
+                    LineChartBarData(
+                      spots: [
+                        for (var i = 0; i < strengthSeries.length; i++)
+                          FlSpot(i.toDouble(), strengthSeries[i].score),
+                      ],
+                      isCurved: true,
+                      preventCurveOverShooting: true,
+                      isStrokeCapRound: true,
+                      color: scheme.primary,
+                      barWidth: 2,
+                      dotData: FlDotData(
+                        getDotPainter: (spot, percent, barData, index) =>
+                            FlDotCirclePainter(
+                              radius: 2.5,
+                              color: scheme.primary,
+                              strokeWidth: 1.5,
+                              strokeColor: scheme.surface,
+                            ),
+                      ),
+                    ),
+                  ],
+                ),
+                duration: Duration.zero,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '${strengthSeries.first.score.toStringAsFixed(1)}× → '
+              '${strengthSeries.last.score.toStringAsFixed(1)}×',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           Row(
             children: [
@@ -1009,6 +1227,176 @@ class _BodyCard extends ConsumerWidget {
           _photosStrip(context, ref, photos),
         ],
       ),
+    );
+  }
+}
+
+String _joinPhotoPath(Directory directory, String fileName) {
+  final separator =
+      (directory.path.endsWith('/') || directory.path.endsWith('\\'))
+      ? ''
+      : '/';
+  return '${directory.path}$separator$fileName';
+}
+
+class _PhotoCompareDialog extends StatefulWidget {
+  const _PhotoCompareDialog({required this.photos, required this.directory});
+
+  final List<ProgressPhoto> photos;
+  final Directory directory;
+
+  @override
+  State<_PhotoCompareDialog> createState() => _PhotoCompareDialogState();
+}
+
+class _PhotoCompareDialogState extends State<_PhotoCompareDialog> {
+  late int _leftIndex = 0;
+  late int _rightIndex = widget.photos.length - 1;
+  bool _assignToLeft = true;
+
+  String _caption(ProgressPhoto photo) => photo.weightKg == null
+      ? formatDate(photo.date)
+      : '${formatDate(photo.date)} · ${formatWeight(photo.weightKg)} kg';
+
+  void _pick(int index) {
+    if (index == _leftIndex || index == _rightIndex) return;
+    Haptics.tap();
+    setState(() {
+      if (_assignToLeft) {
+        _leftIndex = index;
+        _assignToLeft = false;
+      } else {
+        _rightIndex = index;
+        _assignToLeft = true;
+      }
+    });
+  }
+
+  Widget _side(int index, ThemeData theme, ColorScheme scheme) {
+    final photo = widget.photos[index];
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              height: 200,
+              width: double.infinity,
+              child: Image.file(
+                File(_joinPhotoPath(widget.directory, photo.fileName)),
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) => Container(
+                  height: 200,
+                  alignment: Alignment.center,
+                  color: scheme.surfaceContainer,
+                  child: Text(
+                    '—',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _caption(photo),
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return AlertDialog(
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _side(_leftIndex, theme, scheme),
+              const SizedBox(width: 12),
+              _side(_rightIndex, theme, scheme),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Tap thumbnails to choose the pair',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var i = 0; i < widget.photos.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: () => _pick(i),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: (i == _leftIndex || i == _rightIndex)
+                            ? Border.all(color: scheme.primary, width: 2)
+                            : null,
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: SizedBox(
+                          width: 56,
+                          height: 56,
+                          child: Image.file(
+                            File(
+                              _joinPhotoPath(
+                                widget.directory,
+                                widget.photos[i].fileName,
+                              ),
+                            ),
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) =>
+                                Container(
+                                  width: 56,
+                                  height: 56,
+                                  alignment: Alignment.center,
+                                  color: scheme.surfaceContainer,
+                                  child: Text(
+                                    '—',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Done'),
+        ),
+      ],
     );
   }
 }

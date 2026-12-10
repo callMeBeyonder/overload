@@ -5,6 +5,7 @@ import '../core/phosphor_icons.dart';
 
 import '../core/format.dart';
 import '../core/haptics.dart';
+import '../core/health_connect_service.dart';
 import '../core/theme.dart';
 import '../state/providers.dart';
 import 'equipment_screen.dart';
@@ -161,6 +162,8 @@ class SettingsScreen extends ConsumerWidget {
                   ],
                 ),
               ),
+              const SectionHeader(title: 'Health Connect'),
+              const _HealthConnectCard(),
               const SectionHeader(title: 'Training block'),
               const _TrainingBlockCard(),
               const SectionHeader(title: 'Gym'),
@@ -317,6 +320,166 @@ class SettingsScreen extends ConsumerWidget {
   }
 }
 
+class _HealthConnectCard extends ConsumerStatefulWidget {
+  const _HealthConnectCard();
+
+  @override
+  ConsumerState<_HealthConnectCard> createState() => _HealthConnectCardState();
+}
+
+class _HealthConnectCardState extends ConsumerState<_HealthConnectCard> {
+  bool _busy = false;
+
+  Future<void> _performSync(HealthConnectService service) async {
+    try {
+      final result = await service.syncNow(ref.read(repositoryProvider));
+      await ref
+          .read(settingsProvider.notifier)
+          .setLastHealthSyncAt(result.syncedAt);
+      if (!mounted) return;
+      Haptics.success();
+      showAppSnackBar(
+        context,
+        SnackBar(
+          content: Text(
+            'Synced ${result.weightsWritten} weigh-ins and '
+            '${result.workoutsWritten} workouts.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      showAppSnackBar(context, SnackBar(content: Text('Sync failed: $error')));
+    }
+  }
+
+  Future<void> _syncNowPressed() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await _performSync(HealthConnectService());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _handleToggle(bool enabled) async {
+    if (_busy) return;
+    if (!enabled) {
+      Haptics.tap();
+      await ref.read(settingsProvider.notifier).setHealthConnectEnabled(false);
+      return;
+    }
+
+    Haptics.tap();
+    setState(() => _busy = true);
+    try {
+      final service = HealthConnectService();
+      final availability = await service.availability();
+      if (!mounted) return;
+      switch (availability) {
+        case HealthConnectAvailability.unavailable:
+        case HealthConnectAvailability.unsupported:
+          showAppSnackBar(
+            context,
+            const SnackBar(
+              content: Text('Health Connect is not available on this device.'),
+            ),
+          );
+          return;
+        case HealthConnectAvailability.needsInstall:
+          showAppSnackBar(
+            context,
+            const SnackBar(
+              content: Text(
+                'Update Health Connect from the Play Store to enable sync.',
+              ),
+            ),
+          );
+          await service.promptInstall();
+          return;
+        case HealthConnectAvailability.available:
+          final authorized = await service.ensureAuthorized();
+          if (!mounted) return;
+          if (!authorized) {
+            showAppSnackBar(
+              context,
+              const SnackBar(
+                content: Text(
+                  'Permission denied. Allow Health Connect access to turn this on.',
+                ),
+              ),
+            );
+            return;
+          }
+          await ref
+              .read(settingsProvider.notifier)
+              .setHealthConnectEnabled(true);
+          if (!mounted) return;
+          await _performSync(service);
+          return;
+      }
+    } catch (error) {
+      if (!mounted) return;
+      showAppSnackBar(context, SnackBar(content: Text('Sync failed: $error')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final state = ref.watch(settingsProvider).value;
+    final enabled = state?.healthConnectEnabled ?? false;
+    final lastSync = state?.lastHealthSyncAt;
+
+    return Card(
+      child: Column(
+        children: [
+          SwitchListTile(
+            value: enabled,
+            onChanged: _busy ? null : _handleToggle,
+            secondary: const Icon(PhosphorIconsRegular.chartLine),
+            title: const Text('Sync to Health Connect'),
+            subtitle: const Text(
+              'Write bodyweight and finished workouts to Health Connect on '
+              'this phone. Nothing is uploaded.',
+            ),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 4,
+            ),
+          ),
+          Divider(height: 1, color: theme.colorScheme.outlineVariant),
+          ListTile(
+            leading: const Icon(PhosphorIconsRegular.arrowCounterClockwise),
+            title: const Text('Sync now'),
+            subtitle: Text(
+              lastSync == null
+                  ? 'Not synced yet'
+                  : 'Last synced ${formatDate(lastSync)}',
+            ),
+            trailing: _busy
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : null,
+            enabled: enabled && !_busy,
+            onTap: enabled && !_busy ? _syncNowPressed : null,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 4,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _TrainingBlockCard extends ConsumerStatefulWidget {
   const _TrainingBlockCard();
 
@@ -425,7 +588,8 @@ class _TrainingBlockCardState extends ConsumerState<_TrainingBlockCard> {
                     ),
                   );
                 }
-                final tokens = theme.extension<OverloadTokens>() ?? OverloadTokens.light;
+                final tokens =
+                    theme.extension<OverloadTokens>() ?? OverloadTokens.light;
                 final (
                   statusLabel,
                   statusBackground,

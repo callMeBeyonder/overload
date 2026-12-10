@@ -103,6 +103,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
   void initState() {
     super.initState();
     _notifications = ref.read(notificationServiceProvider);
+    _notifications.setRestActionHandler(_handleRestNotificationAction);
     unawaited(_enableWakelock());
     _load();
   }
@@ -117,6 +118,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     _restNotificationGeneration++;
     unawaited(_notifications.cancelRestDone());
     unawaited(_disableWakelock());
+    _notifications.setRestActionHandler(null);
     super.dispose();
   }
 
@@ -1277,6 +1279,19 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
   void _skipRest() {
     Haptics.light();
     _endRest(advance: true);
+  }
+
+  void _handleRestNotificationAction(String actionId) {
+    if (!mounted || !_restVisible) return;
+    if (actionId == NotificationService.restActionStartNextSet) {
+      _skipRest();
+    } else if (actionId == NotificationService.restActionSnooze30) {
+      if (_restDone) {
+        _startRest(30, _restExerciseName, _restSetNumber, _nextSetId);
+      } else {
+        _adjustRest(30);
+      }
+    }
   }
 
   void _endRest({required bool advance}) {

@@ -134,24 +134,35 @@ class SettingsState {
     required this.notificationsEnabled,
     required this.defaultRestSeconds,
     required this.inventory,
+    required this.healthConnectEnabled,
+    required this.lastHealthSyncAt,
   });
 
   final ThemeMode themeMode;
   final bool notificationsEnabled;
   final int defaultRestSeconds;
   final EquipmentInventory inventory;
+  final bool healthConnectEnabled;
+  final DateTime? lastHealthSyncAt;
 
   SettingsState copyWith({
     ThemeMode? themeMode,
     bool? notificationsEnabled,
     int? defaultRestSeconds,
     EquipmentInventory? inventory,
+    bool? healthConnectEnabled,
+    DateTime? lastHealthSyncAt,
+    bool clearLastHealthSyncAt = false,
   }) {
     return SettingsState(
       themeMode: themeMode ?? this.themeMode,
       notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
       defaultRestSeconds: defaultRestSeconds ?? this.defaultRestSeconds,
       inventory: inventory ?? this.inventory,
+      healthConnectEnabled: healthConnectEnabled ?? this.healthConnectEnabled,
+      lastHealthSyncAt: clearLastHealthSyncAt
+          ? null
+          : (lastHealthSyncAt ?? this.lastHealthSyncAt),
     );
   }
 }
@@ -165,15 +176,21 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     final notificationsFuture = repo.getNotificationsEnabled();
     final restFuture = repo.getDefaultRestSeconds();
     final inventoryFuture = repo.getInventory();
+    final healthFuture = repo.getHealthConnectEnabled();
+    final healthSyncFuture = repo.getHealthLastSyncAt();
     final theme = await themeFuture;
     final notifications = await notificationsFuture;
     final rest = await restFuture;
     final inventory = await inventoryFuture;
+    final healthEnabled = await healthFuture;
+    final lastHealthSync = await healthSyncFuture;
     return SettingsState(
       themeMode: _themeModeFrom(theme),
       notificationsEnabled: notifications,
       defaultRestSeconds: rest,
       inventory: inventory,
+      healthConnectEnabled: healthEnabled,
+      lastHealthSyncAt: lastHealthSync,
     );
   }
 
@@ -200,6 +217,20 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     if (current == null) return;
     await ref.read(repositoryProvider).setNotificationsEnabled(enabled);
     state = AsyncData(current.copyWith(notificationsEnabled: enabled));
+  }
+
+  Future<void> setHealthConnectEnabled(bool enabled) async {
+    final current = state.value;
+    if (current == null) return;
+    await ref.read(repositoryProvider).setHealthConnectEnabled(enabled);
+    state = AsyncData(current.copyWith(healthConnectEnabled: enabled));
+  }
+
+  Future<void> setLastHealthSyncAt(DateTime at) async {
+    final current = state.value;
+    if (current == null) return;
+    await ref.read(repositoryProvider).setHealthLastSyncAt(at);
+    state = AsyncData(current.copyWith(lastHealthSyncAt: at));
   }
 
   Future<void> setDefaultRestSeconds(int seconds) async {
@@ -372,6 +403,15 @@ final historyProvider = FutureProvider<List<WorkoutSummary>>((ref) async {
   ref.watch(workoutVersionProvider);
   ref.watch(routineVersionProvider);
   return ref.watch(repositoryProvider).getRecentWorkouts();
+});
+
+/// Every completed session's date for the History calendar grid.
+final workoutDateIndexProvider = FutureProvider<List<WorkoutDateEntry>>((
+  ref,
+) async {
+  ref.watch(workoutVersionProvider);
+  ref.watch(routineVersionProvider);
+  return ref.watch(repositoryProvider).getWorkoutDateIndex();
 });
 
 /// The sessions Today's rolling seven-day card needs.

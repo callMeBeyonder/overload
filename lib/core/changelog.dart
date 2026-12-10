@@ -5,6 +5,14 @@ import 'package:pub_semver/pub_semver.dart';
 /// Add an entry for every release. Keys must be valid semantic versions that
 /// match the `version` in `pubspec.yaml`.
 const Map<String, List<String>> changelog = {
+  '1.1.0': [
+    'Rest timer notifications gained Next set and +30s actions.',
+    'Bodyweight trend and strength-score history charts in History.',
+    'Compare progress photos side by side; calendar covers all history.',
+    'Optional Health Connect sync for bodyweight and workouts (Settings).',
+    'Set types, duration and distance exercises, left/right weights.',
+    'Routine search and folders.',
+  ],
   '1.0.0': [
     'Autoprogression that adapts load, reps and effort to your equipment.',
     'Calendar-based training blocks with planned deloads.',

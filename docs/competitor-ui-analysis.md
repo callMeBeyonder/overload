@@ -225,6 +225,99 @@ tables (best weight at 1/3/5/8/10… reps).
     no-account, local-first positioning, which the research framing
     above treats as a feature, not a gap.
 
+## 7. Second wave — additional popular apps surveyed
+
+### Alpha Progression (closest analog to Overload)
+Equipment-aware auto-progression like Overload: recommendations use your
+previous workouts *and* sets logged today, respect your configured weight
+increments (per equipment, even per exercise), and "suggest more reps when
+the next weight is too big a jump" — the same coarse-jump expansion
+Overload implements. Optional RIR targets with periodization and deloads
+(Pro). Plan generator from goals/equipment/muscle priorities; 795 real-gym
+exercise videos; PRs, streaks, achievements and strength rating made
+visible ("charts for pretty much anything"); multiple gym profiles;
+offline logging; **no account required** (guest = on-device, optional sync)
+— the same privacy stance as Overload. Free tier is generous (logging +
+videos); Pro ($12.99/mo, $79.99/yr) gates recommendations, charts and
+generators. Logging mockups show per-set weight/rep rows with the
+recommendation inline. *Lesson for Overload:* per-exercise increment
+overrides and an "achievements/streaks made visible" layer are the two
+things Alpha surfaces that Overload doesn't.
+
+### Fitbod (recovery-driven generation)
+The design centre is a **muscle-recovery heat map**: every muscle group
+carries a 0–100% recovery score (fully recovered ≈ up to 7 days) that
+drives exercise selection, so you never hit the same tissue two days
+running. Workouts are generated from goals + equipment + recovery, with
+like-for-like exercise swaps mid-workout (a significant swap can cascade
+to other exercises). Per-muscle strength scores and volume/intensity/
+recovery insights are the analytics layer. *Lesson:* a recovery/readiness
+visual on Today is cheap for Overload — `muscleGroup` and session history
+already exist — and it makes the "Change" routine decision explainable.
+
+### Boostcamp (free-first library + builder)
+14,000+ programs (130+ coach-designed) free; the design centre is the
+**program builder**: multi-week mesocycles with phases, supersets/drop
+sets, customizable warmup templates, intensity targets as RPE, RPE range,
+or %1RM. Logging: RPE 6–10 with plain-language hints ("Could do 2 more
+reps") — Overload's "N reps in reserve" caption already matches this
+pattern. Signature analytics: **live PR badges + Lifetime/This Week PR
+boards** (free), a free **Weekly Report** recap, and a free **Strength
+Score** (0–100, DOTS-based vs bodyweight/sex/age across 13 lifts).
+Auto Progression (reads every set, sets next weight/reps) is Pro
+($4.99/mo) — i.e. Boostcamp free = logger, Pro = coach, the inverse of
+MacroFactor. Lock-screen Live Activity shows exercise/set/rest.
+*Lessons:* weekly recap card (Overload has the 7-day data; packaging it as
+a "report" is presentation only) and a bodyweight-relative strength score
+(needs a bodyweight input Overload doesn't collect).
+
+### RP Hypertrophy (mesocycle/volume-landmark coach)
+Built around Israetel's volume landmarks (MV/MEV/MAV/MRV): start near the
+low end, add sets weekly while feedback (pump, soreness, workload,
+recovery prompts after sessions) permits, RIR targets per set, deload at
+MRV. The only surveyed app that **auto-adjusts weekly set counts**, not
+just loads. Trade-offs users report: rigid structure, starting volume
+feels insultingly low, exercise picking can be fiddly. *Lesson:* the
+feedback-prompt loop (30-second post-set soreness/pump taps) is the
+unique mechanism; Overload's blocks ramp RIR but never sets. Adopting
+even a passive version (log soreness, show volume landmarks per muscle)
+is a bigger domain change — P2.
+
+### JEFIT (the OG power logger)
+Oldest of the set (2010), still positioned on "deepest training analysis":
+1,400+ exercise HD videos, prefill-last-time logging, session summaries,
+cloud backup, routine database/sharing; Elite ($12.99/mo) unlocks longer
+graph ranges and swap exercises. UI is denser and more dated than the
+field, but retention comes from data depth and history completeness.
+*Lesson:* analytics depth and a trustworthy exercise database are moats
+that survive dated visuals — Overload's seeded program/exercise data and
+history tap-throughs are the right assets; don't chase visual churn at
+their expense.
+
+### Nike Training Club / Gymshark Training (consumer content)
+The opposite pole: photography-led, editorial design (bold imagery,
+confident oversized typography, trainer video with timed cues and
+progress chrome), free guided-workout libraries and multi-week plans for
+general audiences. Gymshark Training's shutdown (covered by 2026
+roundups) is the cautionary tale: content-led apps churn; tools that
+log/coach retain. *Lesson:* Overload's "precision instrument" direction
+is correctly *not* this — but NTC's hero typography/image hierarchy is
+worth studying for the Today screen's first viewport.
+
+### What the second wave changes in the Overload gap list
+- **New P1:** muscle-recovery % heat strip on Today (Fitbod pattern;
+  data exists via `muscleGroup` + session dates).
+- **New P1:** weekly recap packaging of the existing 7-day stats +
+  streak (Boostcamp Weekly Report pattern; data exists).
+- **New P1:** mid-workout exercise swap that carries the prescription
+  targets to the substitute (Boostcamp/Fitbod pattern).
+- **New P2:** strength score vs bodyweight (needs bodyweight logging);
+  per-exercise increment overrides (Alpha pattern; inventory is already
+  per-denomination, so this is config depth, not new math).
+- **Confirmed skips:** video libraries (Alpha/MF/NTC content spend),
+  community/program marketplaces (Hevy/Boostcamp/JEFIT networks) —
+  both conflict with the local-first, single-user design.
+
 ## Sources
 
 - MacroFactor Workouts: product page (macrofactor.com/workouts), help
@@ -241,3 +334,9 @@ tables (best weight at 1/3/5/8/10… reps).
 - Science (from the companion research pass): Pelland et al. 2024
   (PMID 38970765); Schoenfeld et al. 2017 (PMID 28834797); Helms et al.
   2016 (PMID 27531969).
+- Second wave: Alpha Progression (alphaprogression.com product/guide/
+  fact sheet), Fitbod (fitbod.me algorithm + insights articles, help
+  center recovery docs), Boostcamp (boostcamp.app/features + program
+  library), RP Hypertrophy comparisons (Mesostrength, Gript, JEFIT blog),
+  JEFIT (jefit.com features/log-track), Nike Training Club (nike.com/ntc-app)
+  and Gymshark Training sunset coverage (Peak BFF, 2026).

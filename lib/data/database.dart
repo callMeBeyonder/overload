@@ -1,0 +1,266 @@
+import 'package:drift/drift.dart';
+import 'package:drift_flutter/drift_flutter.dart';
+
+part 'database.g.dart';
+
+@DataClassName('ExerciseRow')
+class Exercises extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text()();
+  TextColumn get equipment => text()();
+  TextColumn get muscleGroup =>
+      text().withDefault(const Constant('Full body'))();
+  IntColumn get defaultSets => integer().withDefault(const Constant(3))();
+  IntColumn get repMin => integer().withDefault(const Constant(8))();
+  IntColumn get repMax => integer().withDefault(const Constant(12))();
+  IntColumn get restSeconds => integer().withDefault(const Constant(120))();
+  RealColumn get startingWeight => real().nullable()();
+  TextColumn get profileKind => text().nullable()();
+  DateTimeColumn get progressionResetAt => dateTime().nullable()();
+  TextColumn get notes => text().nullable()();
+  BoolColumn get archived => boolean().withDefault(const Constant(false))();
+}
+
+@DataClassName('RoutineRow')
+class Routines extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text()();
+  IntColumn get position => integer().withDefault(const Constant(0))();
+}
+
+@DataClassName('RoutineExerciseRow')
+class RoutineExercises extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get routineId => integer().references(Routines, #id)();
+  IntColumn get exerciseId => integer().references(Exercises, #id)();
+  IntColumn get position => integer().withDefault(const Constant(0))();
+  IntColumn get sets => integer().withDefault(const Constant(3))();
+  IntColumn get repMin => integer().withDefault(const Constant(8))();
+  IntColumn get repMax => integer().withDefault(const Constant(12))();
+  IntColumn get restSeconds => integer().withDefault(const Constant(120))();
+}
+
+@DataClassName('TrainingBlockRow')
+class TrainingBlocks extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text().withDefault(const Constant('Block'))();
+  DateTimeColumn get startedAt => dateTime()();
+  IntColumn get lengthWeeks => integer().withDefault(const Constant(6))();
+  IntColumn get deloadWeek => integer().withDefault(const Constant(6))();
+  TextColumn get rirRampJson =>
+      text().withDefault(const Constant('[3,2,2,1,1,4]'))();
+  DateTimeColumn get pausedAt => dateTime().nullable()();
+  IntColumn get pausedWeek => integer().nullable()();
+  DateTimeColumn get completedAt => dateTime().nullable()();
+}
+
+@DataClassName('WorkoutSessionRow')
+class WorkoutSessions extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get routineId => integer().nullable().references(Routines, #id)();
+  IntColumn get blockId =>
+      integer().nullable().references(TrainingBlocks, #id)();
+  IntColumn get blockWeek => integer().nullable()();
+  DateTimeColumn get startedAt => dateTime()();
+  DateTimeColumn get completedAt => dateTime().nullable()();
+  TextColumn get notes => text().nullable()();
+}
+
+@DataClassName('SessionExerciseRow')
+class SessionExercises extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get sessionId => integer().references(WorkoutSessions, #id)();
+  IntColumn get exerciseId => integer().references(Exercises, #id)();
+  IntColumn get position => integer().withDefault(const Constant(0))();
+  IntColumn get plannedSets => integer().withDefault(const Constant(3))();
+  IntColumn get repMin => integer().withDefault(const Constant(8))();
+  IntColumn get repMax => integer().withDefault(const Constant(12))();
+  IntColumn get restSeconds => integer().withDefault(const Constant(120))();
+  IntColumn get rirTarget => integer().withDefault(const Constant(2))();
+  TextColumn get equipment => text().withDefault(const Constant('barbell'))();
+  TextColumn get whyJson => text().nullable()();
+}
+
+@DataClassName('SetLogRow')
+class SetLogs extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get sessionExerciseId =>
+      integer().references(SessionExercises, #id)();
+  IntColumn get setNumber => integer()();
+  RealColumn get targetWeight => real().nullable()();
+  IntColumn get targetReps => integer()();
+  IntColumn get targetRir => integer().withDefault(const Constant(2))();
+  IntColumn get originalTargetReps => integer().nullable()();
+  IntColumn get originalTargetRir => integer().nullable()();
+  RealColumn get actualWeight => real().nullable()();
+  IntColumn get actualReps => integer().nullable()();
+  IntColumn get actualRir => integer().nullable()();
+  BoolColumn get completed => boolean().withDefault(const Constant(false))();
+  BoolColumn get isWarmup => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get completedAt => dateTime().nullable()();
+}
+
+@DataClassName('ExerciseProgressRow')
+class ExerciseProgressRows extends Table {
+  IntColumn get exerciseId => integer().references(Exercises, #id)();
+  RealColumn get nextWeight => real().nullable()();
+  TextColumn get nextRepsJson => text().withDefault(const Constant('[]'))();
+  TextColumn get nextRirJson => text().withDefault(const Constant('[]'))();
+  IntColumn get failureCount => integer().withDefault(const Constant(0))();
+  BoolColumn get atMaxLoad => boolean().withDefault(const Constant(false))();
+  IntColumn get effortPhase => integer().withDefault(const Constant(0))();
+  IntColumn get deloadCooldown => integer().withDefault(const Constant(0))();
+  IntColumn get reentrySessionsRemaining =>
+      integer().withDefault(const Constant(0))();
+  IntColumn get rirOverride => integer().nullable()();
+  TextColumn get whyJson => text().nullable()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {exerciseId};
+}
+
+@DataClassName('AppSettingRow')
+class AppSettings extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
+
+@DriftDatabase(
+  tables: [
+    Exercises,
+    Routines,
+    RoutineExercises,
+    TrainingBlocks,
+    WorkoutSessions,
+    SessionExercises,
+    SetLogs,
+    ExerciseProgressRows,
+    AppSettings,
+  ],
+)
+class AppDatabase extends _$AppDatabase {
+  AppDatabase() : super(driftDatabase(name: 'overload'));
+
+  AppDatabase.forTesting(super.executor);
+
+  @override
+  int get schemaVersion => 7;
+
+  @override
+  MigrationStrategy get migration {
+    Future<void> createPerfIndexes() async {
+      const statements = [
+        'CREATE INDEX IF NOT EXISTS idx_workout_sessions_completed_at '
+            'ON workout_sessions (completed_at)',
+        'CREATE INDEX IF NOT EXISTS idx_session_exercises_session_id '
+            'ON session_exercises (session_id)',
+        'CREATE INDEX IF NOT EXISTS idx_session_exercises_exercise_id '
+            'ON session_exercises (exercise_id)',
+        'CREATE INDEX IF NOT EXISTS idx_set_logs_session_exercise_id '
+            'ON set_logs (session_exercise_id)',
+        'CREATE INDEX IF NOT EXISTS idx_exercise_progress_rows_exercise_id '
+            'ON exercise_progress_rows (exercise_id)',
+        'CREATE INDEX IF NOT EXISTS idx_routine_exercises_routine_id '
+            'ON routine_exercises (routine_id)',
+        'CREATE INDEX IF NOT EXISTS idx_routine_exercises_exercise_id '
+            'ON routine_exercises (exercise_id)',
+      ];
+      for (final sql in statements) {
+        await customStatement(sql);
+      }
+    }
+
+    return MigrationStrategy(
+      onCreate: (migrator) async {
+        await migrator.createAll();
+        await createPerfIndexes();
+      },
+      onUpgrade: (migrator, from, to) async {
+        if (from < 2) {
+          await migrator.addColumn(
+            sessionExercises,
+            sessionExercises.rirTarget,
+          );
+          await migrator.addColumn(sessionExercises, sessionExercises.whyJson);
+          await migrator.addColumn(setLogs, setLogs.targetRir);
+          await migrator.addColumn(setLogs, setLogs.actualRir);
+          await migrator.addColumn(
+            exerciseProgressRows,
+            exerciseProgressRows.nextRirJson,
+          );
+          await migrator.addColumn(
+            exerciseProgressRows,
+            exerciseProgressRows.effortPhase,
+          );
+          await migrator.addColumn(
+            exerciseProgressRows,
+            exerciseProgressRows.whyJson,
+          );
+        }
+        if (from < 3) {
+          await migrator.createTable(trainingBlocks);
+          await migrator.addColumn(workoutSessions, workoutSessions.blockId);
+          await migrator.addColumn(workoutSessions, workoutSessions.blockWeek);
+          await migrator.addColumn(
+            exerciseProgressRows,
+            exerciseProgressRows.deloadCooldown,
+          );
+        }
+        if (from < 4) {
+          await migrator.addColumn(exercises, exercises.progressionResetAt);
+          await migrator.addColumn(setLogs, setLogs.originalTargetReps);
+          await migrator.addColumn(setLogs, setLogs.originalTargetRir);
+        }
+        if (from < 5) {
+          await migrator.addColumn(
+            sessionExercises,
+            sessionExercises.equipment,
+          );
+          await customStatement('''
+            UPDATE session_exercises
+            SET equipment = (
+              SELECT equipment FROM exercises
+              WHERE exercises.id = session_exercises.exercise_id
+            )
+          ''');
+          await migrator.addColumn(
+            exerciseProgressRows,
+            exerciseProgressRows.reentrySessionsRemaining,
+          );
+          await customStatement('''
+            UPDATE training_blocks
+            SET rir_ramp_json = CASE length_weeks
+              WHEN 5 THEN '[3,2,1,1,4]'
+              WHEN 6 THEN '[3,2,2,1,1,4]'
+              WHEN 7 THEN '[3,2,2,1,1,1,4]'
+              WHEN 8 THEN '[3,3,2,2,1,1,1,4]'
+              ELSE rir_ramp_json
+            END
+            WHERE (length_weeks = 5 AND rir_ramp_json = '[3,2,1,0,4]')
+               OR (length_weeks = 6 AND rir_ramp_json = '[3,2,2,1,0,4]')
+               OR (length_weeks = 7 AND rir_ramp_json = '[3,2,2,1,1,0,4]')
+               OR (length_weeks = 8 AND rir_ramp_json = '[3,3,2,2,1,1,0,4]')
+          ''');
+        }
+        if (from < 6) {
+          await migrator.addColumn(exercises, exercises.profileKind);
+          await migrator.addColumn(
+            exerciseProgressRows,
+            exerciseProgressRows.rirOverride,
+          );
+        }
+        if (from < 7) {
+          await createPerfIndexes();
+        }
+      },
+      beforeOpen: (details) async {
+        await customStatement('PRAGMA foreign_keys = ON');
+        await customStatement('PRAGMA journal_mode = WAL');
+      },
+    );
+  }
+}

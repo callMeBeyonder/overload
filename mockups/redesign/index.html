@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overload redesign — choose a direction</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#101012; color:#EDEDF0; font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; padding:48px 28px 72px; }
+  .wrap { max-width:1080px; margin:0 auto; }
+  .kick { font-size:11px; font-weight:700; letter-spacing:.14em; color:#8E8EA3; text-transform:uppercase; }
+  h1 { font-size:34px; letter-spacing:-.02em; margin:10px 0 12px; }
+  .lede { color:#A6A6B3; font-size:15px; line-height:1.65; max-width:680px; margin-bottom:34px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  @media (max-width:760px) { .grid { grid-template-columns:1fr; } }
+  a.card { display:block; text-decoration:none; color:inherit; border:1px solid #2A2A32; border-radius:20px; padding:26px 26px 22px; background:#17171C; transition:border-color .15s; }
+  a.card:hover { border-color:#4A4A58; }
+  a.card .sw { height:10px; border-radius:99px; margin-bottom:18px; }
+  a.card h2 { font-size:20px; letter-spacing:-.01em; margin-bottom:8px; }
+  a.card p { font-size:13.5px; line-height:1.65; color:#A6A6B3; }
+  a.card .meta { margin-top:14px; font-size:11px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; }
+  .a .sw { background:linear-gradient(90deg,#FAFAF7,#fff 30%,#1A1917 75%); }
+  .a .meta { color:#7DD3FC; }
+  .b .sw { background:linear-gradient(90deg,#0E0E11,#26262E 55%,#C8F04B); }
+  .b .meta { color:#C8F04B; }
+  .c .sw { background:linear-gradient(90deg,#F7F3EC,#EFE9DC 55%,#B3402A); }
+  .c .meta { color:#E08A6D; }
+  .d .sw { background:linear-gradient(90deg,#F4F4F2,#fff 55%,#0B6BCB); }
+  .d .meta { color:#7DD3FC; }
+  .note { margin-top:30px; border:1px solid #2A2A32; border-radius:16px; padding:20px 24px; color:#A6A6B3; font-size:13.5px; line-height:1.7; background:#141418; }
+  .note b { color:#EDEDF0; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="kick">Overload redesign · Pick a direction</div>
+    <h1>Four directions, one grouped layout</h1>
+    <p class="lede">Every mockup shows the same three screens — Routines grouped by program, a program detail with its days, and Today — so you are comparing visual language, not layout. Open one, tell me its letter, and I’ll build that direction in Flutter (grouping included).</p>
+    <div class="grid">
+      <a class="card a" href="a-paper.html">
+        <div class="sw"></div>
+        <h2>A · Paper</h2>
+        <p>Soft minimal light, finished properly. Warm paper background, borderless white cards, pill actions, one blue accent for state. The current redesign direction, polished.</p>
+        <div class="meta">Light · calm · safest step up</div>
+      </a>
+      <a class="card b" href="b-volt.html">
+        <div class="sw"></div>
+        <h2>B · Volt</h2>
+        <p>Dark athletic. Near-black surfaces, electric lime accent, big tabular numbers and uppercase micro-labels. Built for a 6am gym floor; light mode becomes secondary.</p>
+        <div class="meta">Dark-first · bold · high-energy</div>
+      </a>
+      <a class="card c" href="c-editorial.html">
+        <div class="sw"></div>
+        <h2>C · Editorial</h2>
+        <p>The training journal. Serif headlines, ruled index rows, roman numerals, one brick-red accent. Programs read as a table of contents. Quietest and most distinctive.</p>
+        <div class="meta">Light · characterful · logbook feel</div>
+      </a>
+      <a class="card d" href="d-instrument.html">
+        <div class="sw"></div>
+        <h2>D · Instrument</h2>
+        <p>The logbook as data. No cards at all — full-width ruled rows, tabular numbers, a Routines/Programs segmented toggle. Densest of the four; everything visible at once.</p>
+        <div class="meta">Light · dense · zero decoration</div>
+      </a>
+    </div>
+    <div class="note"><b>Shared structure in all four:</b> your own routines stay at the top; the five Jeff Nippard programs collapse into single rows (“JN Upper/Lower · 6 workouts”) that open a day-by-day detail screen. Day rows expand to show exercises with sets × reps, and ▶ starts that day directly.</div>
+  </div>
+</body>
+</html>

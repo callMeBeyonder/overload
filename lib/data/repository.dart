@@ -1,0 +1,2039 @@
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:drift/drift.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+
+import '../core/changelog.dart';
+import '../core/performance_trace.dart';
+import '../domain/autoprogression.dart';
+import '../domain/equipment.dart';
+import '../domain/training_block.dart';
+import '../domain/exercise_profile.dart';
+import '../domain/models.dart';
+import 'database.dart';
+import 'seed.dart';
+
+class ExerciseDraft {
+  const ExerciseDraft({
+    required this.name,
+    required this.equipment,
+    this.muscleGroup = 'Full body',
+    this.defaultSets = 3,
+    this.repMin = 8,
+    this.repMax = 12,
+    this.restSeconds = 120,
+    this.startingWeight,
+    this.notes,
+    this.profileKind,
+  });
+
+  final String name;
+  final EquipmentType equipment;
+  final String muscleGroup;
+  final int defaultSets;
+  final int repMin;
+  final int repMax;
+  final int restSeconds;
+  final double? startingWeight;
+  final String? notes;
+
+  /// Explicit progression classification, or null for name inference.
+  final String? profileKind;
+}
+
+/// Display summary for one routine in list rows: exercise names in order
+/// plus aggregate counts. Built by [GymRepository.getRoutineSummaries].
+class RoutineSummaryData {
+  final List<String> exerciseNames = [];
+  int totalSets = 0;
+
+  int get exerciseCount => exerciseNames.length;
+}
+
+class GymRepository {
+  GymRepository(this.db);
+
+  final AppDatabase db;
+
+  static const themeModeKey = 'theme_mode';
+  static const notificationsKey = 'notifications_enabled';
+  static const equipmentKey = 'equipment';
+  static const defaultRestKey = 'default_rest_seconds';
+  static const changelogSeenVersionKey = 'changelog_seen_version';
+
+  Future<void> initialize() async {
+    await seedIfNeeded(db);
+    await ensurePlanIfNeeded(db);
+    await ensureNippardProgramsIfNeeded(db);
+    await ensureFitnessFaqProgramsIfNeeded(db);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Settings
+  // ---------------------------------------------------------------------------
+
+  Future<String?> _getSetting(String key) async {
+    final row = await (db.select(
+      db.appSettings,
+    )..where((table) => table.key.equals(key))).getSingleOrNull();
+    return row?.value;
+  }
+
+  Future<void> _setSetting(String key, String value) async {
+    await db
+        .into(db.appSettings)
+        .insertOnConflictUpdate(
+          AppSettingsCompanion.insert(key: key, value: value),
+        );
+  }
+
+  // Cache the decoded inventory (and with it the enumerated barbell ladder)
+  // per repository instance, keyed by the raw stored string. Any write
+  // changes the raw value and naturally invalidates the cache.
+  EquipmentInventory? _inventoryCache;
+
+  Future<EquipmentInventory> getInventory() async {
+    // Fast path: the inventory only changes through saveInventory() in this
+    // process, which updates the cache, so repeat calls skip the DB entirely.
+    final cached = _inventoryCache;
+    if (cached != null) return cached;
+    final raw = await _getSetting(equipmentKey);
+    final inventory = EquipmentInventory.decode(raw);
+    _inventoryCache = inventory;
+    return inventory;
+  }
+
+  Future<void> saveInventory(EquipmentInventory inventory) async {
+    await _setSetting(equipmentKey, inventory.encode());
+    _inventoryCache = inventory;
+  }
+
+  Future<String> getThemeMode() async {
+    return await _getSetting(themeModeKey) ?? 'system';
+  }
+
+  Future<void> setThemeMode(String mode) async {
+    await _setSetting(themeModeKey, mode);
+  }
+
+  Future<bool> getNotificationsEnabled() async {
+    return (await _getSetting(notificationsKey)) != 'false';
+  }
+
+  Future<void> setNotificationsEnabled(bool enabled) async {
+    await _setSetting(notificationsKey, enabled ? 'true' : 'false');
+  }
+
+  Future<int> getDefaultRestSeconds() async {
+    final raw = await _getSetting(defaultRestKey);
+    return int.tryParse(raw ?? '') ?? 120;
+  }
+
+  Future<void> setDefaultRestSeconds(int seconds) async {
+    await _setSetting(defaultRestKey, seconds.toString());
+  }
+
+  Future<String?> _appVersion() async {
+    try {
+      return (await PackageInfo.fromPlatform()).version;
+    } catch (_) {
+      // Plenty of tests and desktop runs have no platform plugin. The
+      // changelog is optional, so never block the app on it.
+      return null;
+    }
+  }
+
+  /// Notes for versions newer than the last one the user dismissed.
+  ///
+  /// First install saves the current version and returns nothing.
+  Future<List<String>> getUnseenChangelog() async {
+    final current = await _appVersion();
+    if (current == null) return const [];
+    final lastSeen = await _getSetting(changelogSeenVersionKey);
+    if (lastSeen == null) {
+      await _setSetting(changelogSeenVersionKey, current);
+      return const [];
+    }
+    if (lastSeen == current) return const [];
+    final changes = unseenChanges(lastSeen: lastSeen, current: current);
+    if (changes.isEmpty) {
+      await _setSetting(changelogSeenVersionKey, current);
+    }
+    return changes;
+  }
+
+  Future<void> markChangelogSeen() async {
+    final current = await _appVersion();
+    if (current != null) {
+      await _setSetting(changelogSeenVersionKey, current);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Mapping
+  // ---------------------------------------------------------------------------
+
+  Exercise _mapExercise(ExerciseRow row) {
+    return Exercise(
+      id: row.id,
+      name: row.name,
+      equipment: EquipmentType.fromName(row.equipment),
+      muscleGroup: row.muscleGroup,
+      defaultSets: row.defaultSets,
+      repMin: row.repMin,
+      repMax: row.repMax,
+      restSeconds: row.restSeconds,
+      startingWeight: row.startingWeight,
+      notes: row.notes,
+      archived: row.archived,
+      profileKind: row.profileKind,
+    );
+  }
+
+  Routine _mapRoutine(RoutineRow row) {
+    return Routine(id: row.id, name: row.name, position: row.position);
+  }
+
+  RoutineExercise _mapRoutineExercise(RoutineExerciseRow row) {
+    return RoutineExercise(
+      id: row.id,
+      routineId: row.routineId,
+      exerciseId: row.exerciseId,
+      position: row.position,
+      sets: row.sets,
+      repMin: row.repMin,
+      repMax: row.repMax,
+      restSeconds: row.restSeconds,
+    );
+  }
+
+  WorkoutSession _mapSession(WorkoutSessionRow row) {
+    return WorkoutSession(
+      id: row.id,
+      routineId: row.routineId,
+      blockId: row.blockId,
+      blockWeek: row.blockWeek,
+      startedAt: row.startedAt,
+      completedAt: row.completedAt,
+      notes: row.notes,
+    );
+  }
+
+  SessionExercise _mapSessionExercise(SessionExerciseRow row) {
+    return SessionExercise(
+      id: row.id,
+      sessionId: row.sessionId,
+      exerciseId: row.exerciseId,
+      position: row.position,
+      plannedSets: row.plannedSets,
+      repMin: row.repMin,
+      repMax: row.repMax,
+      restSeconds: row.restSeconds,
+      equipment: EquipmentType.fromName(row.equipment),
+      rirTarget: row.rirTarget,
+      whyJson: row.whyJson,
+    );
+  }
+
+  SetLog _mapSetLog(SetLogRow row) {
+    return SetLog(
+      id: row.id,
+      sessionExerciseId: row.sessionExerciseId,
+      setNumber: row.setNumber,
+      targetWeight: row.targetWeight,
+      targetReps: row.targetReps,
+      targetRir: row.targetRir,
+      originalTargetReps: row.originalTargetReps,
+      originalTargetRir: row.originalTargetRir,
+      actualWeight: row.actualWeight,
+      actualReps: row.actualReps,
+      actualRir: row.actualRir,
+      completed: row.completed,
+      isWarmup: row.isWarmup,
+      completedAt: row.completedAt,
+    );
+  }
+
+  List<int> _decodeInts(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded.whereType<num>().map((value) => value.toInt()).toList();
+      }
+    } catch (_) {
+      // Keep an empty list.
+    }
+    return const [];
+  }
+
+  ExerciseProgress _mapProgress(ExerciseProgressRow row) {
+    return ExerciseProgress(
+      exerciseId: row.exerciseId,
+      nextWeight: row.nextWeight,
+      nextReps: _decodeInts(row.nextRepsJson),
+      nextRirs: _decodeInts(row.nextRirJson),
+      failureCount: row.failureCount,
+      atMaxLoad: row.atMaxLoad,
+      effortPhase: row.effortPhase,
+      deloadCooldown: row.deloadCooldown,
+      reentrySessionsRemaining: row.reentrySessionsRemaining,
+      rirOverride: row.rirOverride,
+      whyJson: row.whyJson,
+      updatedAt: row.updatedAt,
+    );
+  }
+
+  TrainingBlock _mapTrainingBlock(TrainingBlockRow row) {
+    return TrainingBlock(
+      id: row.id,
+      name: row.name,
+      startedAt: row.startedAt,
+      lengthWeeks: row.lengthWeeks,
+      deloadWeek: row.deloadWeek,
+      rirRamp: normalizeRirRamp(_decodeInts(row.rirRampJson), row.lengthWeeks),
+      pausedAt: row.pausedAt,
+      pausedWeek: row.pausedWeek,
+      completedAt: row.completedAt,
+    );
+  }
+
+  List<int> _fitReps(
+    List<int> reps,
+    int sets,
+    int repMin,
+    int repMax, {
+    int maxRepExtension = AutoProgressionEngine.maxRepExtension,
+  }) {
+    final cap = repMax + maxRepExtension;
+    final result = <int>[];
+    for (var index = 0; index < sets; index++) {
+      var value = reps.isEmpty
+          ? ((repMin + repMax) / 2).round()
+          : (index < reps.length ? reps[index] : reps.last);
+      value = math.max(repMin, math.min(cap, value));
+      result.add(value);
+    }
+    return result;
+  }
+
+  List<int> _fitRirs(List<int> rirs, int sets, {int fallback = 2}) {
+    final result = <int>[];
+    for (var index = 0; index < sets; index++) {
+      final value = rirs.isEmpty
+          ? fallback
+          : (index < rirs.length ? rirs[index] : rirs.last);
+      result.add(math.max(0, math.min(6, value)));
+    }
+    return result;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Exercises
+  // ---------------------------------------------------------------------------
+
+  Future<List<Exercise>> getExercises({bool includeArchived = false}) async {
+    final query = db.select(db.exercises);
+    if (!includeArchived) {
+      query.where((table) => table.archived.equals(false));
+    }
+    query.orderBy([(table) => OrderingTerm.asc(table.name)]);
+    final rows = await query.get();
+    return rows.map(_mapExercise).toList();
+  }
+
+  Future<Exercise?> getExercise(int id) async {
+    final row = await (db.select(
+      db.exercises,
+    )..where((table) => table.id.equals(id))).getSingleOrNull();
+    return row == null ? null : _mapExercise(row);
+  }
+
+  Future<ExerciseProgress?> getProgress(int exerciseId) async {
+    final row = await (db.select(
+      db.exerciseProgressRows,
+    )..where((table) => table.exerciseId.equals(exerciseId))).getSingleOrNull();
+    return row == null ? null : _mapProgress(row);
+  }
+
+  Future<TrainingBlock?> getBlock(int id) async {
+    final row = await (db.select(
+      db.trainingBlocks,
+    )..where((table) => table.id.equals(id))).getSingleOrNull();
+    return row == null ? null : _mapTrainingBlock(row);
+  }
+
+  Future<TrainingBlock?> getActiveBlock() async {
+    final row =
+        await (db.select(db.trainingBlocks)
+              ..where((table) => table.completedAt.isNull())
+              ..orderBy([
+                (table) => OrderingTerm.desc(table.startedAt),
+                (table) => OrderingTerm.desc(table.id),
+              ])
+              ..limit(1))
+            .getSingleOrNull();
+    return row == null ? null : _mapTrainingBlock(row);
+  }
+
+  Future<TrainingBlock> ensureActiveBlock({DateTime? now}) {
+    return db.transaction(() => _ensureActiveBlock(now: now));
+  }
+
+  Future<TrainingBlock> _ensureActiveBlock({DateTime? now}) async {
+    final at = now ?? DateTime.now();
+    final initial = await getActiveBlock();
+    if (initial == null) {
+      return _insertBlock(
+        startedAt: at,
+        lengthWeeks: defaultBlockLengthWeeks,
+        name: await _nextBlockName(),
+      );
+    }
+    if (initial.pausedAt != null) return initial;
+
+    var active = initial;
+    var guard = 0;
+    while (!at.isBefore(active.scheduledEnd)) {
+      guard++;
+      if (guard > 520) {
+        throw StateError('Block rotation exceeded 520 iterations');
+      }
+      final ended = active;
+      await (db.update(
+        db.trainingBlocks,
+      )..where((table) => table.id.equals(ended.id))).write(
+        TrainingBlocksCompanion(completedAt: Value(ended.scheduledEnd)),
+      );
+      active = await _insertBlock(
+        startedAt: ended.scheduledEnd,
+        lengthWeeks: ended.lengthWeeks,
+        deloadWeek: ended.deloadWeek,
+        name: await _nextBlockName(),
+        rirRamp: ended.rirRamp,
+      );
+    }
+    return active;
+  }
+
+  Future<BlockContext?> currentBlockContext({DateTime? now}) async {
+    final at = now ?? DateTime.now();
+    final block = await ensureActiveBlock(now: at);
+    return block.contextFor(block.weekFor(at));
+  }
+
+  Future<TrainingBlock> startNewBlock({
+    int lengthWeeks = 6,
+    DateTime? now,
+  }) async {
+    final at = now ?? DateTime.now();
+    final length = lengthWeeks.clamp(4, 8).toInt();
+    final previous = await getActiveBlock();
+    if (previous != null) {
+      await (db.update(db.trainingBlocks)
+            ..where((table) => table.id.equals(previous.id)))
+          .write(TrainingBlocksCompanion(completedAt: Value(at)));
+    }
+    return _insertBlock(
+      startedAt: at,
+      lengthWeeks: length,
+      name: await _nextBlockName(),
+    );
+  }
+
+  Future<void> pauseActiveBlock({DateTime? now}) async {
+    final at = now ?? DateTime.now();
+    final block = await ensureActiveBlock(now: at);
+    if (block.pausedAt != null) return;
+    await (db.update(
+      db.trainingBlocks,
+    )..where((table) => table.id.equals(block.id))).write(
+      TrainingBlocksCompanion(
+        pausedAt: Value(at),
+        pausedWeek: Value(block.weekFor(at)),
+      ),
+    );
+  }
+
+  Future<void> resumeActiveBlock({DateTime? now}) async {
+    final at = now ?? DateTime.now();
+    final block = await getActiveBlock();
+    final pausedAt = block?.pausedAt;
+    if (block == null || pausedAt == null) return;
+    final shiftedStart = block.startedAt.add(at.difference(pausedAt));
+    await (db.update(
+      db.trainingBlocks,
+    )..where((table) => table.id.equals(block.id))).write(
+      TrainingBlocksCompanion(
+        startedAt: Value(shiftedStart),
+        pausedAt: const Value(null),
+        pausedWeek: const Value(null),
+      ),
+    );
+  }
+
+  Future<String> _nextBlockName() async {
+    final rows = await db.select(db.trainingBlocks).get();
+    return 'Block ${rows.length + 1}';
+  }
+
+  Future<TrainingBlock> _insertBlock({
+    required DateTime startedAt,
+    required int lengthWeeks,
+    required String name,
+    int? deloadWeek,
+    List<int>? rirRamp,
+  }) async {
+    final length = lengthWeeks.clamp(4, 8).toInt();
+    final ramp = rirRamp ?? defaultRirRamps[length]!;
+    final id = await db
+        .into(db.trainingBlocks)
+        .insert(
+          TrainingBlocksCompanion.insert(
+            name: Value(name),
+            startedAt: startedAt,
+            lengthWeeks: Value(length),
+            deloadWeek: Value(deloadWeek ?? length),
+            rirRampJson: Value(jsonEncode(ramp)),
+          ),
+        );
+    final block = await getBlock(id);
+    if (block == null) {
+      throw StateError('Could not create training block');
+    }
+    return block;
+  }
+
+  Future<int> createExercise(ExerciseDraft draft) async {
+    return db
+        .into(db.exercises)
+        .insert(
+          ExercisesCompanion.insert(
+            name: draft.name.trim(),
+            equipment: draft.equipment.name,
+            muscleGroup: Value(draft.muscleGroup.trim()),
+            defaultSets: Value(draft.defaultSets),
+            repMin: Value(draft.repMin),
+            repMax: Value(draft.repMax),
+            restSeconds: Value(draft.restSeconds),
+            startingWeight: Value(draft.startingWeight),
+            profileKind: Value(draft.profileKind),
+            notes: Value(draft.notes?.trim()),
+          ),
+        );
+  }
+
+  Future<void> updateExercise(int id, ExerciseDraft draft) async {
+    final existing = await getExercise(id);
+    await db.transaction(() async {
+      await (db.update(
+        db.exercises,
+      )..where((table) => table.id.equals(id))).write(
+        ExercisesCompanion(
+          name: Value(draft.name.trim()),
+          equipment: Value(draft.equipment.name),
+          muscleGroup: Value(draft.muscleGroup.trim()),
+          defaultSets: Value(draft.defaultSets),
+          repMin: Value(draft.repMin),
+          repMax: Value(draft.repMax),
+          restSeconds: Value(draft.restSeconds),
+          startingWeight: Value(draft.startingWeight),
+          profileKind: Value(draft.profileKind),
+          notes: Value(draft.notes?.trim()),
+        ),
+      );
+      if (existing != null && existing.equipment != draft.equipment) {
+        await _resetProgress(id);
+      }
+    });
+  }
+
+  Future<void> setExerciseArchived(int id, bool archived) async {
+    await (db.update(db.exercises)..where((table) => table.id.equals(id)))
+        .write(ExercisesCompanion(archived: Value(archived)));
+  }
+
+  /// Remember the first weight the lifter used for an exercise, even if the
+  /// workout is later discarded.
+  Future<void> setExerciseStartingWeight(int id, double weight) async {
+    await (db.update(db.exercises)..where((table) => table.id.equals(id)))
+        .write(ExercisesCompanion(startingWeight: Value(weight)));
+  }
+
+  Future<void> resetProgress(int exerciseId) async {
+    await db.transaction(() => _resetProgress(exerciseId));
+  }
+
+  Future<void> _resetProgress(int exerciseId) async {
+    await (db.update(db.exercises)
+          ..where((table) => table.id.equals(exerciseId)))
+        .write(ExercisesCompanion(progressionResetAt: Value(DateTime.now())));
+    await (db.delete(
+      db.exerciseProgressRows,
+    )..where((table) => table.exerciseId.equals(exerciseId))).go();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Routines
+  // ---------------------------------------------------------------------------
+
+  Future<List<Routine>> getRoutines() async {
+    final rows = await (db.select(
+      db.routines,
+    )..orderBy([(table) => OrderingTerm.asc(table.position)])).get();
+    return rows.map(_mapRoutine).toList();
+  }
+
+  Future<Routine?> getRoutine(int id) async {
+    final row = await (db.select(
+      db.routines,
+    )..where((table) => table.id.equals(id))).getSingleOrNull();
+    return row == null ? null : _mapRoutine(row);
+  }
+
+  Future<int> createRoutine(String name) async {
+    final count = await db.select(db.routines).get();
+    return db
+        .into(db.routines)
+        .insert(
+          RoutinesCompanion.insert(
+            name: name.trim(),
+            position: Value(count.length),
+          ),
+        );
+  }
+
+  Future<void> renameRoutine(int id, String name) async {
+    await (db.update(db.routines)..where((table) => table.id.equals(id))).write(
+      RoutinesCompanion(name: Value(name.trim())),
+    );
+  }
+
+  Future<void> deleteRoutine(int id) async {
+    await db.transaction(() async {
+      await (db.update(db.workoutSessions)
+            ..where((table) => table.routineId.equals(id)))
+          .write(const WorkoutSessionsCompanion(routineId: Value(null)));
+      await (db.delete(
+        db.routineExercises,
+      )..where((table) => table.routineId.equals(id))).go();
+      await (db.delete(
+        db.routines,
+      )..where((table) => table.id.equals(id))).go();
+    });
+  }
+
+  Future<List<RoutineExerciseView>> getRoutineExercises(int routineId) async {
+    final query =
+        db.select(db.routineExercises).join([
+            innerJoin(
+              db.exercises,
+              db.exercises.id.equalsExp(db.routineExercises.exerciseId),
+            ),
+          ])
+          ..where(db.routineExercises.routineId.equals(routineId))
+          ..orderBy([OrderingTerm.asc(db.routineExercises.position)]);
+    final rows = await query.get();
+    return rows.map((row) {
+      final routineExercise = row.readTable(db.routineExercises);
+      final exercise = row.readTable(db.exercises);
+      return RoutineExerciseView(
+        routineExercise: _mapRoutineExercise(routineExercise),
+        exercise: _mapExercise(exercise),
+      );
+    }).toList();
+  }
+
+  /// Per-routine display summary (exercise names + counts) for every routine
+  /// in ONE join query. The routines list used to watch a detail provider
+  /// per row (2 queries × ~10 routines on first tab open).
+  Future<Map<int, RoutineSummaryData>> getRoutineSummaries() async {
+    final query =
+        db.select(db.routineExercises).join([
+          innerJoin(
+            db.exercises,
+            db.exercises.id.equalsExp(db.routineExercises.exerciseId),
+          ),
+        ])..orderBy([
+          OrderingTerm.asc(db.routineExercises.routineId),
+          OrderingTerm.asc(db.routineExercises.position),
+        ]);
+    final rows = await query.get();
+    final byRoutine = <int, RoutineSummaryData>{};
+    for (final row in rows) {
+      final routineExercise = row.readTable(db.routineExercises);
+      final exercise = row.readTable(db.exercises);
+      final summary = byRoutine.putIfAbsent(
+        routineExercise.routineId,
+        RoutineSummaryData.new,
+      );
+      summary.exerciseNames.add(exercise.name);
+      summary.totalSets += routineExercise.sets;
+    }
+    return byRoutine;
+  }
+
+  /// All routine-exercise rows for one exercise in a single join, ordered by
+  /// routine position. Replaces looping getRoutineExercises over routines.
+  Future<List<RoutineExerciseView>> getViewsForExercise(int exerciseId) async {
+    final query =
+        db.select(db.routineExercises).join([
+            innerJoin(
+              db.exercises,
+              db.exercises.id.equalsExp(db.routineExercises.exerciseId),
+            ),
+            innerJoin(
+              db.routines,
+              db.routines.id.equalsExp(db.routineExercises.routineId),
+            ),
+          ])
+          ..where(db.routineExercises.exerciseId.equals(exerciseId))
+          ..orderBy([
+            OrderingTerm.asc(db.routines.position),
+            OrderingTerm.asc(db.routineExercises.position),
+          ]);
+    final rows = await query.get();
+    return rows.map((row) {
+      final routineExercise = row.readTable(db.routineExercises);
+      final exercise = row.readTable(db.exercises);
+      return RoutineExerciseView(
+        routineExercise: _mapRoutineExercise(routineExercise),
+        exercise: _mapExercise(exercise),
+      );
+    }).toList();
+  }
+
+  /// Batch version of getLastCompletedSessionDate: one join for many
+  /// exercises instead of one query per preview row.
+  Future<Map<int, DateTime>> getLastCompletedSessionDates(
+    List<int> exerciseIds,
+  ) async {
+    if (exerciseIds.isEmpty) return const {};
+    final query =
+        db.select(db.setLogs).join([
+          innerJoin(
+            db.sessionExercises,
+            db.sessionExercises.id.equalsExp(db.setLogs.sessionExerciseId),
+          ),
+          innerJoin(
+            db.workoutSessions,
+            db.workoutSessions.id.equalsExp(db.sessionExercises.sessionId),
+          ),
+        ])..where(
+          db.sessionExercises.exerciseId.isIn(exerciseIds) &
+              db.setLogs.completed.equals(true) &
+              db.setLogs.isWarmup.equals(false) &
+              db.workoutSessions.completedAt.isNotNull(),
+        );
+    final rows = await query.get();
+    final result = <int, DateTime>{};
+    for (final row in rows) {
+      final sessionExercise = row.readTable(db.sessionExercises);
+      final session = row.readTable(db.workoutSessions);
+      final completedAt = session.completedAt;
+      if (completedAt == null) continue;
+      final existing = result[sessionExercise.exerciseId];
+      if (existing == null || completedAt.isAfter(existing)) {
+        result[sessionExercise.exerciseId] = completedAt;
+      }
+    }
+    return result;
+  }
+
+  Future<int> addExerciseToRoutine(
+    int routineId,
+    int exerciseId, {
+    int? sets,
+    int? repMin,
+    int? repMax,
+    int? restSeconds,
+  }) async {
+    final exercise = await getExercise(exerciseId);
+    if (exercise == null) throw StateError('Exercise not found');
+    final existing = await (db.select(
+      db.routineExercises,
+    )..where((table) => table.routineId.equals(routineId))).get();
+    if (existing.any((row) => row.exerciseId == exerciseId)) {
+      throw StateError('That exercise is already in this routine.');
+    }
+    return db
+        .into(db.routineExercises)
+        .insert(
+          RoutineExercisesCompanion.insert(
+            routineId: routineId,
+            exerciseId: exerciseId,
+            position: Value(existing.length),
+            sets: Value(sets ?? exercise.defaultSets),
+            repMin: Value(repMin ?? exercise.repMin),
+            repMax: Value(repMax ?? exercise.repMax),
+            restSeconds: Value(restSeconds ?? exercise.restSeconds),
+          ),
+        );
+  }
+
+  Future<void> updateRoutineExercise(
+    int id, {
+    required int sets,
+    required int repMin,
+    required int repMax,
+    required int restSeconds,
+  }) async {
+    await (db.update(
+      db.routineExercises,
+    )..where((table) => table.id.equals(id))).write(
+      RoutineExercisesCompanion(
+        sets: Value(sets),
+        repMin: Value(repMin),
+        repMax: Value(repMax),
+        restSeconds: Value(restSeconds),
+      ),
+    );
+  }
+
+  Future<void> removeRoutineExercise(int id) async {
+    await (db.delete(
+      db.routineExercises,
+    )..where((table) => table.id.equals(id))).go();
+  }
+
+  Future<void> moveRoutineExercise(
+    int routineId,
+    int routineExerciseId,
+    int delta,
+  ) async {
+    await db.transaction(() async {
+      final rows =
+          await (db.select(db.routineExercises)
+                ..where((table) => table.routineId.equals(routineId))
+                ..orderBy([(table) => OrderingTerm.asc(table.position)]))
+              .get();
+      final index = rows.indexWhere((row) => row.id == routineExerciseId);
+      if (index < 0) return;
+      final target = index + delta;
+      if (target < 0 || target >= rows.length) return;
+      final reordered = List<RoutineExerciseRow>.from(rows);
+      final item = reordered.removeAt(index);
+      reordered.insert(target, item);
+      for (var i = 0; i < reordered.length; i++) {
+        await (db.update(db.routineExercises)
+              ..where((table) => table.id.equals(reordered[i].id)))
+            .write(RoutineExercisesCompanion(position: Value(i)));
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Today / preview
+  // ---------------------------------------------------------------------------
+
+  Future<WorkoutSession?> getUnfinishedSession() async {
+    final row =
+        await (db.select(db.workoutSessions)
+              ..where((table) => table.completedAt.isNull())
+              ..orderBy([(table) => OrderingTerm.desc(table.startedAt)])
+              ..limit(1))
+            .getSingleOrNull();
+    return row == null ? null : _mapSession(row);
+  }
+
+  Future<WorkoutSession?> getLastCompletedSession() async {
+    final row =
+        await (db.select(db.workoutSessions)
+              ..where((table) => table.completedAt.isNotNull())
+              ..orderBy([(table) => OrderingTerm.desc(table.completedAt)])
+              ..limit(1))
+            .getSingleOrNull();
+    return row == null ? null : _mapSession(row);
+  }
+
+  Future<WorkoutSession?> getSession(int id) async {
+    final row = await (db.select(
+      db.workoutSessions,
+    )..where((table) => table.id.equals(id))).getSingleOrNull();
+    return row == null ? null : _mapSession(row);
+  }
+
+  Future<Routine?> _nextRoutine(List<Routine> routines) async {
+    if (routines.isEmpty) return null;
+    final last = await getLastCompletedSession();
+    var nextIndex = 0;
+    if (last?.routineId != null) {
+      final lastIndex = routines.indexWhere(
+        (routine) => routine.id == last!.routineId,
+      );
+      if (lastIndex >= 0) nextIndex = (lastIndex + 1) % routines.length;
+    }
+    return routines[nextIndex];
+  }
+
+  Future<WorkoutPreview?> getNextWorkoutPreview({DateTime? now}) async {
+    final routines = await getRoutines();
+    final next = await _nextRoutine(routines);
+    if (next == null) return null;
+    return getWorkoutPreview(next.id, now: now);
+  }
+
+  Future<WorkoutPreview?> getWorkoutPreview(
+    int routineId, {
+    DateTime? now,
+  }) async {
+    return traceAsync(
+      'database.getWorkoutPreview',
+      () => _getWorkoutPreview(routineId, now: now),
+    );
+  }
+
+  Future<WorkoutPreview?> _getWorkoutPreview(
+    int routineId, {
+    DateTime? now,
+  }) async {
+    final routine = await getRoutine(routineId);
+    if (routine == null) return null;
+    final block = await currentBlockContext(now: now);
+    final routineExercises = await getRoutineExercises(routineId);
+    final progressRows = await db.select(db.exerciseProgressRows).get();
+    final progressByExercise = {
+      for (final row in progressRows) row.exerciseId: _mapProgress(row),
+    };
+    final engine = AutoProgressionEngine(await getInventory());
+    final lastCompletedByExercise = await getLastCompletedSessionDates([
+      for (final view in routineExercises) view.exercise.id,
+    ]);
+    final exercises = <ExercisePreview>[];
+    for (final view in routineExercises) {
+      final lastCompleted = lastCompletedByExercise[view.exercise.id];
+      exercises.add(
+        _previewForExercise(
+          view: view,
+          progress: progressByExercise[view.exercise.id],
+          block: block,
+          engine: engine,
+          lastCompleted: lastCompleted,
+          now: now,
+        ),
+      );
+    }
+
+    return WorkoutPreview(routine: routine, block: block, exercises: exercises);
+  }
+
+  /// The effective next target for one exercise, resolved through the same
+  /// preview path Today uses.
+  ///
+  /// Prefers the routine Today will show next; otherwise the first routine
+  /// (by position) that contains the exercise; otherwise the exercise's own
+  /// defaults. This keeps Progress aligned with Today instead of re-deriving
+  /// deload reps from the wrong rep range or set count.
+  Future<ExercisePreview?> getEffectiveTarget(
+    int exerciseId, {
+    BlockContext? block,
+    DateTime? now,
+  }) async {
+    final exercise = await getExercise(exerciseId);
+    if (exercise == null) return null;
+    final context = block ?? await currentBlockContext(now: now);
+    final engine = AutoProgressionEngine(await getInventory());
+    final progress = await getProgress(exerciseId);
+    final routines = await getRoutines();
+
+    final nextRoutine = await _nextRoutine(routines);
+    final views = await getViewsForExercise(exerciseId);
+    RoutineExerciseView? view;
+    for (final candidate in views) {
+      if (candidate.routineExercise.routineId == nextRoutine?.id) {
+        view = candidate;
+        break;
+      }
+    }
+    view ??= views.isEmpty ? null : views.first;
+
+    view ??= RoutineExerciseView(
+      routineExercise: RoutineExercise(
+        id: -1,
+        routineId: -1,
+        exerciseId: exercise.id,
+        position: 0,
+        sets: exercise.defaultSets,
+        repMin: exercise.repMin,
+        repMax: exercise.repMax,
+        restSeconds: exercise.restSeconds,
+      ),
+      exercise: exercise,
+    );
+
+    return _previewForExercise(
+      view: view,
+      progress: progress,
+      block: context,
+      engine: engine,
+      lastCompleted: await getLastCompletedSessionDate(exerciseId),
+      now: now,
+    );
+  }
+
+  ExercisePreview _previewForExercise({
+    required RoutineExerciseView view,
+    required ExerciseProgress? progress,
+    required BlockContext? block,
+    required AutoProgressionEngine engine,
+    required DateTime? lastCompleted,
+    DateTime? now,
+  }) {
+    final effectiveNow = now ?? DateTime.now();
+    final daysSince = lastCompleted == null
+        ? 0
+        : effectiveNow.difference(lastCompleted).inDays;
+    final reentryByCounter = (progress?.reentrySessionsRemaining ?? 0) > 0;
+    final reentryByDate = lastCompleted != null && daysSince >= 8;
+    final reentryMode = reentryByCounter || reentryByDate;
+    final profile = ExerciseProfile.forExercise(view.exercise);
+
+    // The re-entry load step-down applies exactly once: when a break of
+    // 8+ days triggers re-entry by date. The following counter-driven
+    // session reuses the already-reduced stored weight instead of stepping
+    // down a second time. Planned deload weeks never reduce load here.
+    final reduceLoadForReentry =
+        reentryByDate && !reentryByCounter && block?.isDeload != true;
+    double? reentryReducedWeight(double? candidate) {
+      if (candidate == null || !reduceLoadForReentry) return candidate;
+      return engine.inventory
+              .ladderFor(view.exercise.equipment)
+              .deloadLoad(candidate, factor: profile.deloadFactor) ??
+          candidate;
+    }
+
+    if (progress != null && progress.nextReps.isNotEmpty) {
+      final weight = reentryReducedWeight(
+        engine.normalizeLoad(
+          view.exercise.equipment,
+          progress.nextWeight ??
+              (view.exercise.equipment == EquipmentType.bodyweight
+                  ? 0.0
+                  : view.exercise.startingWeight),
+        ),
+      );
+      var reps = _fitReps(
+        progress.nextReps,
+        view.sets,
+        view.repMin,
+        view.repMax,
+        maxRepExtension: profile.maxRepExtension,
+      );
+      var rirs = block == null
+          ? _fitRirs(progress.nextRirs, view.sets)
+          : List<int>.filled(
+              view.sets,
+              // An explicit one-session override (large-miss easing) wins
+              // over the deload cooldown and the weekly ramp.
+              progress.rirOverride ??
+                  (progress.deloadCooldown > 0 ? 3 : block.targetRir),
+            );
+      var whyJson = progress.whyJson;
+      if (block?.isDeload == true) {
+        reps = List<int>.filled(view.sets, view.repMin);
+        rirs = List<int>.filled(view.sets, 4);
+        final deload = engine.initialPrescription(
+          equipment: view.exercise.equipment,
+          plannedSets: view.sets,
+          repMin: view.repMin,
+          repMax: view.repMax,
+          startingWeight: weight,
+          block: block,
+          profile: profile,
+        );
+        whyJson = deload.explanation.encode();
+      } else if (reentryMode) {
+        reps = List<int>.filled(
+          view.sets,
+          math.max(view.repMin, math.min(view.repMax, 8)),
+        );
+        rirs = List<int>.filled(view.sets, 4);
+        final reentry = engine.initialPrescription(
+          equipment: view.exercise.equipment,
+          plannedSets: view.sets,
+          repMin: view.repMin,
+          repMax: view.repMax,
+          startingWeight: weight,
+          block: block,
+          reentryMode: true,
+          profile: profile,
+        );
+        whyJson = reentry.explanation.encode();
+      } else if (block != null &&
+          progress.nextRirs.isNotEmpty &&
+          rirs.isNotEmpty &&
+          rirs.first != progress.nextRirs.first) {
+        // The block moved to a new RIR target since the stored decision was
+        // written. Refresh the explanation so it cannot describe last week's
+        // effort while the card shows this week's.
+        whyJson = _blockAwareWhyJson(
+          previous: AutoExplanation.decode(whyJson),
+          block: block,
+          weight: weight,
+          reps: reps,
+          rirs: rirs,
+        );
+      }
+      return ExercisePreview(
+        routineExercise: view,
+        progress: progress,
+        nextWeight: weight,
+        nextReps: reps,
+        nextRirs: rirs,
+        whyJson: whyJson,
+      );
+    }
+
+    final prescription = engine.initialPrescription(
+      equipment: view.exercise.equipment,
+      plannedSets: view.sets,
+      repMin: view.repMin,
+      repMax: view.repMax,
+      startingWeight: reentryReducedWeight(
+        engine.normalizeLoad(
+          view.exercise.equipment,
+          progress?.nextWeight ?? view.exercise.startingWeight,
+        ),
+      ),
+      targetRir: block?.targetRir,
+      block: block,
+      reentryMode: reentryMode,
+      profile: profile,
+    );
+    return ExercisePreview(
+      routineExercise: view,
+      progress: progress,
+      nextWeight: prescription.nextWeight,
+      nextReps: prescription.nextReps,
+      nextRirs: prescription.nextRirs,
+      whyJson: prescription.explanation.encode(),
+    );
+  }
+
+  /// Refresh a stored target explanation for the block's current RIR.
+  ///
+  /// The previous decision's reasons are kept for context, but its headline
+  /// and summary are replaced so the why sheet matches the target actually
+  /// shown for this week.
+  String _blockAwareWhyJson({
+    required AutoExplanation? previous,
+    required BlockContext block,
+    required double? weight,
+    required List<int> reps,
+    required List<int> rirs,
+  }) {
+    final rir = rirs.isEmpty ? block.targetRir : rirs.first;
+    final rep = reps.isEmpty ? null : reps.first;
+    final load = weight == null
+        ? null
+        : weight == weight.roundToDouble()
+        ? '${weight.round()} kg'
+        : '${weight.toStringAsFixed(1)} kg';
+    return AutoExplanation(
+      headline: load == null || rep == null
+          ? 'Week ${block.week} target · RIR $rir'
+          : '$load × $rep @ $rir RIR',
+      summary:
+          'Week ${block.week} of ${block.lengthWeeks} targets RIR $rir. '
+          'The load and rep targets come from your last completed session.',
+      reasons: [
+        AutoReason(
+          title: 'Block',
+          detail:
+              'Week ${block.week} of ${block.lengthWeeks}. '
+              'Target RIR $rir. Deload in ${block.weeksUntilDeload} weeks.',
+        ),
+        ...?previous?.reasons.where(
+          (reason) =>
+              reason.title != 'Block' && reason.title != 'Planned deload',
+        ),
+      ],
+      warnings: previous?.warnings ?? const [],
+      benchmark: previous?.benchmark,
+      equipmentNote: previous?.equipmentNote,
+    ).encode();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Workout sessions
+  // ---------------------------------------------------------------------------
+
+  Future<int> startWorkout(int routineId) async {
+    final existing = await getUnfinishedSession();
+    if (existing != null) return existing.id;
+
+    final preview = await getWorkoutPreview(routineId);
+    if (preview == null) throw StateError('Routine not found');
+    if (preview.exercises.isEmpty ||
+        preview.exercises.every((item) => item.routineExercise.sets <= 0)) {
+      throw StateError('Add at least one exercise before starting a workout.');
+    }
+
+    return db.transaction(() async {
+      final racingSession = await getUnfinishedSession();
+      if (racingSession != null) return racingSession.id;
+      final sessionId = await db
+          .into(db.workoutSessions)
+          .insert(
+            WorkoutSessionsCompanion.insert(
+              routineId: Value(routineId),
+              blockId: Value<int?>(preview.block?.blockId),
+              blockWeek: Value<int?>(preview.block?.week),
+              startedAt: DateTime.now(),
+            ),
+          );
+
+      for (var index = 0; index < preview.exercises.length; index++) {
+        final item = preview.exercises[index];
+        final routineExercise = item.routineExercise.routineExercise;
+        final sessionExerciseId = await db
+            .into(db.sessionExercises)
+            .insert(
+              SessionExercisesCompanion.insert(
+                sessionId: sessionId,
+                exerciseId: item.routineExercise.exercise.id,
+                position: Value(index),
+                plannedSets: Value(routineExercise.sets),
+                repMin: Value(routineExercise.repMin),
+                repMax: Value(routineExercise.repMax),
+                restSeconds: Value(routineExercise.restSeconds),
+                equipment: Value(item.routineExercise.exercise.equipment.name),
+                rirTarget: Value(
+                  item.nextRirs.isEmpty ? 2 : item.nextRirs.first,
+                ),
+                whyJson: Value(item.whyJson),
+              ),
+            );
+
+        for (var setIndex = 0; setIndex < routineExercise.sets; setIndex++) {
+          final reps = item.nextReps[setIndex];
+          final rir = item.nextRirs.isEmpty
+              ? 2
+              : item.nextRirs[setIndex < item.nextRirs.length
+                    ? setIndex
+                    : item.nextRirs.length - 1];
+          await db
+              .into(db.setLogs)
+              .insert(
+                SetLogsCompanion.insert(
+                  sessionExerciseId: sessionExerciseId,
+                  setNumber: setIndex + 1,
+                  targetWeight: Value(item.nextWeight),
+                  targetReps: reps,
+                  targetRir: Value(rir),
+                  originalTargetReps: Value(reps),
+                  originalTargetRir: Value(rir),
+                ),
+              );
+        }
+      }
+
+      return sessionId;
+    });
+  }
+
+  Future<void> updateSet(
+    int setId, {
+    required double? actualWeight,
+    required int? actualReps,
+    required int? actualRir,
+    required bool completed,
+    double? targetWeight,
+    int? targetReps,
+    int? targetRir,
+    int? originalTargetReps,
+    int? originalTargetRir,
+  }) async {
+    final now = DateTime.now();
+    await (db.update(
+      db.setLogs,
+    )..where((table) => table.id.equals(setId))).write(
+      SetLogsCompanion(
+        actualWeight: Value(actualWeight),
+        actualReps: Value(actualReps),
+        actualRir: Value(actualRir),
+        targetWeight: targetWeight == null
+            ? const Value.absent()
+            : Value(targetWeight),
+        targetReps: targetReps == null
+            ? const Value.absent()
+            : Value(targetReps),
+        targetRir: targetRir == null ? const Value.absent() : Value(targetRir),
+        originalTargetReps: originalTargetReps == null
+            ? const Value.absent()
+            : Value(originalTargetReps),
+        originalTargetRir: originalTargetRir == null
+            ? const Value.absent()
+            : Value(originalTargetRir),
+        completed: Value(completed),
+        completedAt: completed ? Value(now) : const Value(null),
+      ),
+    );
+  }
+
+  Future<void> finishWorkout(int sessionId) async {
+    await db.transaction(() async {
+      final session = await getSession(sessionId);
+      if (session == null || session.isFinished) return;
+
+      TrainingBlock? block;
+      if (session.blockId != null) {
+        block = await getBlock(session.blockId!);
+      }
+      block ??= await getActiveBlock();
+      BlockContext? blockContext;
+      if (block != null) {
+        final week = session.blockWeek ?? block.weekFor(session.startedAt);
+        blockContext = block.contextFor(week);
+      }
+
+      final sessionExercises =
+          await (db.select(db.sessionExercises)
+                ..where((table) => table.sessionId.equals(sessionId))
+                ..orderBy([(table) => OrderingTerm.asc(table.position)]))
+              .get();
+
+      final progressRows = await db.select(db.exerciseProgressRows).get();
+      final progressByExercise = {
+        for (final row in progressRows) row.exerciseId: _mapProgress(row),
+      };
+      final engine = AutoProgressionEngine(await getInventory());
+
+      for (final sessionExercise in sessionExercises) {
+        final exercise = await getExercise(sessionExercise.exerciseId);
+        if (exercise == null ||
+            exercise.equipment !=
+                EquipmentType.fromName(sessionExercise.equipment)) {
+          continue;
+        }
+        final setRows =
+            await (db.select(db.setLogs)
+                  ..where(
+                    (table) =>
+                        table.sessionExerciseId.equals(sessionExercise.id),
+                  )
+                  ..orderBy([(table) => OrderingTerm.asc(table.setNumber)]))
+                .get();
+        final sets = setRows.map(_mapSetLog).toList();
+        final exerciseRow = await (db.select(
+          db.exercises,
+        )..where((table) => table.id.equals(exercise.id))).getSingleOrNull();
+        final resetAt = exerciseRow?.progressionResetAt;
+        // A session that was already in progress when progression was reset
+        // must not write a new progress row on finish. Otherwise resetting
+        // before the first set is logged is silently undone.
+        if (resetAt != null && !session.startedAt.isAfter(resetAt)) {
+          continue;
+        }
+        if (resetAt != null &&
+            sets.any(
+              (set) =>
+                  set.completed &&
+                  set.completedAt != null &&
+                  !set.completedAt!.isAfter(resetAt),
+            )) {
+          continue;
+        }
+        final progress = progressByExercise[exercise.id];
+        final history = await getPerformanceHistory(exercise.id);
+        final lastCompleted = await getLastCompletedSessionDate(
+          exercise.id,
+          before: session.startedAt,
+        );
+        final daysSince = lastCompleted == null
+            ? 0
+            : session.startedAt.difference(lastCompleted).inDays;
+        final currentReentrySessions = progress?.reentrySessionsRemaining ?? 0;
+        // Re-entry has two triggers with different bookkeeping:
+        // - by date: 8+ days since the last completed session. This session
+        //   is the first re-entry session; finishing it graded arms the
+        //   counter so exactly one more counter-driven session follows.
+        // - by counter: a previous date-triggered session armed the counter.
+        final reentryByCounter = currentReentrySessions > 0;
+        final reentryByDate = lastCompleted != null && daysSince >= 8;
+        final reentryMode = reentryByCounter || reentryByDate;
+
+        final outcome = engine.nextPrescription(
+          equipment: EquipmentType.fromName(sessionExercise.equipment),
+          plannedSets: sessionExercise.plannedSets,
+          repMin: sessionExercise.repMin,
+          repMax: sessionExercise.repMax,
+          previousWeight: sets
+              .map((set) => set.targetWeight)
+              .firstWhere((weight) => weight != null, orElse: () => null),
+          previousTargetReps: sets.map((set) => set.targetReps).toList(),
+          previousTargetRirs: sets.map((set) => set.targetRir).toList(),
+          lastSets: sets,
+          failureCount: progress?.failureCount ?? 0,
+          effortPhase: progress?.effortPhase ?? 0,
+          history: history,
+          profile: ExerciseProfile.fromName(
+            name: exercise.name,
+            equipment: EquipmentType.fromName(sessionExercise.equipment),
+            muscleGroup: exercise.muscleGroup,
+            profileKind: exercise.profileKind,
+          ),
+          block: blockContext,
+          deloadCooldown: progress?.deloadCooldown ?? 0,
+          reentryMode: reentryMode,
+        );
+
+        final currentCooldown = progress?.deloadCooldown ?? 0;
+        final isRepeatHold =
+            outcome.action == AutoAction.repeatIncomplete ||
+            outcome.action == AutoAction.repeatMissingData ||
+            outcome.action == AutoAction.repeatMixedWeights;
+        // Ungraded (repeat) sessions do not consume re-entry: preserve the
+        // counter, and if re-entry was date-triggered, arm one session so
+        // the next graded session still counts as the second re-entry
+        // session (the finished-but-incomplete workout updates the
+        // last-completed date, so the date trigger alone would not refire).
+        // A graded date-triggered session arms 1; a graded counter-driven
+        // session decrements toward 0. Outside re-entry the counter is 0.
+        final int nextReentrySessions;
+        if (isRepeatHold) {
+          nextReentrySessions = reentryMode
+              ? math.max(currentReentrySessions, 1)
+              : currentReentrySessions;
+        } else if (reentryByCounter) {
+          nextReentrySessions = currentReentrySessions - 1;
+        } else if (reentryByDate) {
+          nextReentrySessions = 1;
+        } else {
+          nextReentrySessions = 0;
+        }
+        final int nextCooldown;
+        if (outcome.action == AutoAction.deload) {
+          nextCooldown = 1;
+        } else if (outcome.action == AutoAction.plannedDeload) {
+          nextCooldown = 0;
+        } else if (isRepeatHold) {
+          nextCooldown = blockContext?.isDeload == true ? 0 : currentCooldown;
+        } else {
+          nextCooldown = currentCooldown > 0 ? currentCooldown - 1 : 0;
+        }
+
+        await db
+            .into(db.exerciseProgressRows)
+            .insertOnConflictUpdate(
+              ExerciseProgressRowsCompanion.insert(
+                exerciseId: Value(exercise.id),
+                nextWeight: Value(outcome.nextWeight),
+                nextRepsJson: Value(jsonEncode(outcome.nextReps)),
+                nextRirJson: Value(jsonEncode(outcome.nextRirs)),
+                failureCount: Value(outcome.failureCount),
+                atMaxLoad: Value(outcome.atMaxLoad),
+                effortPhase: Value(outcome.effortPhase),
+                deloadCooldown: Value(nextCooldown),
+                reentrySessionsRemaining: Value(nextReentrySessions),
+                rirOverride: Value<int?>(outcome.rirOverride),
+                whyJson: Value(outcome.explanation.encode()),
+                updatedAt: DateTime.now(),
+              ),
+            );
+      }
+
+      await (db.update(db.workoutSessions)
+            ..where((table) => table.id.equals(sessionId)))
+          .write(WorkoutSessionsCompanion(completedAt: Value(DateTime.now())));
+    });
+  }
+
+  Future<void> discardWorkout(int sessionId) async {
+    await db.transaction(() async {
+      final sessionExercises = await (db.select(
+        db.sessionExercises,
+      )..where((table) => table.sessionId.equals(sessionId))).get();
+      final ids = sessionExercises.map((row) => row.id).toList();
+      if (ids.isNotEmpty) {
+        await (db.delete(
+          db.setLogs,
+        )..where((table) => table.sessionExerciseId.isIn(ids))).go();
+      }
+      await (db.delete(
+        db.sessionExercises,
+      )..where((table) => table.sessionId.equals(sessionId))).go();
+      await (db.delete(
+        db.workoutSessions,
+      )..where((table) => table.id.equals(sessionId))).go();
+    });
+  }
+
+  Future<List<SessionExerciseView>> getSessionExercises(int sessionId) async {
+    final query =
+        db.select(db.sessionExercises).join([
+            innerJoin(
+              db.exercises,
+              db.exercises.id.equalsExp(db.sessionExercises.exerciseId),
+            ),
+          ])
+          ..where(db.sessionExercises.sessionId.equals(sessionId))
+          ..orderBy([OrderingTerm.asc(db.sessionExercises.position)]);
+    final rows = await query.get();
+    final result = <SessionExerciseView>[];
+
+    for (final row in rows) {
+      final sessionExercise = row.readTable(db.sessionExercises);
+      final exercise = row.readTable(db.exercises);
+      final setRows =
+          await (db.select(db.setLogs)
+                ..where(
+                  (table) => table.sessionExerciseId.equals(sessionExercise.id),
+                )
+                ..orderBy([(table) => OrderingTerm.asc(table.setNumber)]))
+              .get();
+      result.add(
+        SessionExerciseView(
+          sessionExercise: _mapSessionExercise(sessionExercise),
+          exercise: _mapExercise(exercise),
+          sets: setRows.map(_mapSetLog).toList(),
+        ),
+      );
+    }
+    return result;
+  }
+
+  Future<SessionDetail> getSessionDetail(int sessionId) async {
+    final session = await getSession(sessionId);
+    if (session == null) throw StateError('Session not found');
+    String? routineName;
+    if (session.routineId != null) {
+      final routine = await getRoutine(session.routineId!);
+      routineName = routine?.name;
+    }
+    final exercises = await getSessionExercises(sessionId);
+    final block = session.blockId == null
+        ? null
+        : await getBlock(session.blockId!);
+    BlockContext? blockContext;
+    if (block != null) {
+      final week = session.blockWeek ?? block.weekFor(session.startedAt);
+      blockContext = block.contextFor(week, isPaused: false);
+    }
+    return SessionDetail(
+      session: session,
+      routineName: routineName,
+      block: blockContext,
+      exercises: exercises,
+    );
+  }
+
+  /// The working sets from the most recent completed session that included
+  /// [exerciseId]. Used by the Focus screen to show "last time" context.
+  Future<DateTime?> getLastCompletedSessionDate(
+    int exerciseId, {
+    DateTime? before,
+  }) async {
+    final query =
+        db.select(db.workoutSessions).join([
+            innerJoin(
+              db.sessionExercises,
+              db.sessionExercises.sessionId.equalsExp(db.workoutSessions.id),
+            ),
+          ])
+          ..where(
+            db.sessionExercises.exerciseId.equals(exerciseId) &
+                db.workoutSessions.completedAt.isNotNull(),
+          )
+          ..orderBy([OrderingTerm.desc(db.workoutSessions.completedAt)])
+          ..limit(1);
+    if (before != null) {
+      query.where(db.workoutSessions.completedAt.isSmallerThanValue(before));
+    }
+    final row = await query.getSingleOrNull();
+    return row?.readTable(db.workoutSessions).completedAt;
+  }
+
+  /// The next instant any exercise can enter date-based re-entry mode.
+  ///
+  /// Uses one grouped database query rather than reading each exercise's
+  /// history separately. The app clock uses this to schedule a single refresh
+  /// at the threshold instead of polling every minute.
+  Future<DateTime?> getNextReentryBoundary({DateTime? now}) async {
+    final at = now ?? DateTime.now();
+    final latestCompletedAt = db.workoutSessions.completedAt.max();
+    final query =
+        db.selectOnly(db.sessionExercises).join([
+            innerJoin(
+              db.workoutSessions,
+              db.workoutSessions.id.equalsExp(db.sessionExercises.sessionId),
+            ),
+          ])
+          ..addColumns([db.sessionExercises.exerciseId, latestCompletedAt])
+          ..where(db.workoutSessions.completedAt.isNotNull())
+          ..groupBy([db.sessionExercises.exerciseId]);
+
+    DateTime? next;
+    for (final row in await query.get()) {
+      final completedAt = row.read(latestCompletedAt);
+      if (completedAt == null) continue;
+      final boundary = completedAt.add(const Duration(days: 8));
+      if (boundary.isAfter(at) && (next == null || boundary.isBefore(next))) {
+        next = boundary;
+      }
+    }
+    return next;
+  }
+
+  Future<List<SetLog>> getLastCompletedSets(int exerciseId) async {
+    final query =
+        db.select(db.setLogs).join([
+            innerJoin(
+              db.sessionExercises,
+              db.sessionExercises.id.equalsExp(db.setLogs.sessionExerciseId),
+            ),
+            innerJoin(
+              db.workoutSessions,
+              db.workoutSessions.id.equalsExp(db.sessionExercises.sessionId),
+            ),
+          ])
+          ..where(
+            db.sessionExercises.exerciseId.equals(exerciseId) &
+                db.workoutSessions.completedAt.isNotNull(),
+          )
+          ..orderBy([
+            OrderingTerm.desc(db.workoutSessions.completedAt),
+            OrderingTerm.asc(db.setLogs.setNumber),
+          ]);
+    final rows = await query.get();
+    if (rows.isEmpty) return const [];
+    final latestExerciseId = rows.first.readTable(db.sessionExercises).id;
+    final setRows =
+        await (db.select(db.setLogs)
+              ..where(
+                (table) => table.sessionExerciseId.equals(latestExerciseId),
+              )
+              ..orderBy([(table) => OrderingTerm.asc(table.setNumber)]))
+            .get();
+    return setRows.map(_mapSetLog).toList();
+  }
+
+  Future<List<WorkoutSummary>> getRecentWorkouts({
+    int limit = 60,
+    DateTime? before,
+    DateTime? since,
+  }) {
+    return traceAsync(
+      'database.getRecentWorkouts',
+      () => _getRecentWorkouts(limit: limit, before: before, since: since),
+    );
+  }
+
+  Future<List<WorkoutSummary>> _getRecentWorkouts({
+    required int limit,
+    DateTime? before,
+    DateTime? since,
+  }) async {
+    final query = db.select(db.workoutSessions)
+      ..where((table) => table.completedAt.isNotNull())
+      ..orderBy([(table) => OrderingTerm.desc(table.completedAt)])
+      ..limit(limit);
+    if (before != null) {
+      query.where(
+        (table) => table.completedAt.isSmallerThan(Variable<DateTime>(before)),
+      );
+    }
+    if (since != null) {
+      query.where((table) => table.completedAt.isBiggerOrEqualValue(since));
+    }
+    final sessionRows = await query.get();
+    if (sessionRows.isEmpty) return const [];
+
+    // Batch the routine, exercise and set lookups instead of issuing per-row
+    // queries for every session. On the History tab this was hundreds of
+    // round trips before the first page could render.
+    final sessionIds = sessionRows.map((row) => row.id).toList();
+    final routineIds = sessionRows
+        .map((row) => row.routineId)
+        .whereType<int>()
+        .toSet()
+        .toList();
+    final routineRows = routineIds.isEmpty
+        ? <RoutineRow>[]
+        : await (db.select(
+            db.routines,
+          )..where((table) => table.id.isIn(routineIds))).get();
+    final routineNames = {for (final row in routineRows) row.id: row.name};
+
+    final exerciseRows = await (db.select(
+      db.sessionExercises,
+    )..where((table) => table.sessionId.isIn(sessionIds))).get();
+    final exerciseIds = exerciseRows.map((row) => row.id).toList();
+    final setRows = exerciseIds.isEmpty
+        ? <SetLogRow>[]
+        : await (db.select(
+            db.setLogs,
+          )..where((table) => table.sessionExerciseId.isIn(exerciseIds))).get();
+
+    final exercisesBySession = <int, List<SessionExerciseRow>>{};
+    for (final row in exerciseRows) {
+      exercisesBySession.putIfAbsent(row.sessionId, () => []).add(row);
+    }
+    final setsByExercise = <int, List<SetLogRow>>{};
+    for (final row in setRows) {
+      setsByExercise.putIfAbsent(row.sessionExerciseId, () => []).add(row);
+    }
+
+    final result = <WorkoutSummary>[];
+    for (final sessionRow in sessionRows) {
+      final session = _mapSession(sessionRow);
+      var setsDone = 0;
+      var totalSets = 0;
+      var volume = 0.0;
+      for (final sessionExercise
+          in exercisesBySession[session.id] ?? const <SessionExerciseRow>[]) {
+        for (final set
+            in setsByExercise[sessionExercise.id] ?? const <SetLogRow>[]) {
+          if (set.isWarmup) continue;
+          totalSets++;
+          if (set.completed) {
+            setsDone++;
+            volume += (set.actualWeight ?? 0) * (set.actualReps ?? 0);
+          }
+        }
+      }
+      final completedAt = session.completedAt ?? session.startedAt;
+      result.add(
+        WorkoutSummary(
+          sessionId: session.id,
+          date: completedAt,
+          routineName: session.routineId == null
+              ? null
+              : routineNames[session.routineId],
+          setsDone: setsDone,
+          totalSets: totalSets,
+          volume: volume,
+          duration: completedAt.difference(session.startedAt),
+        ),
+      );
+    }
+    return result;
+  }
+
+  Future<List<ExerciseHistoryPoint>> getExerciseHistory(int exerciseId) async {
+    final exercise = await getExercise(exerciseId);
+    if (exercise == null) return const [];
+    final query =
+        db.select(db.setLogs).join([
+          innerJoin(
+            db.sessionExercises,
+            db.sessionExercises.id.equalsExp(db.setLogs.sessionExerciseId),
+          ),
+          innerJoin(
+            db.workoutSessions,
+            db.workoutSessions.id.equalsExp(db.sessionExercises.sessionId),
+          ),
+        ])..where(
+          db.sessionExercises.exerciseId.equals(exerciseId) &
+              db.setLogs.completed.equals(true) &
+              db.setLogs.isWarmup.equals(false) &
+              db.workoutSessions.completedAt.isNotNull(),
+        );
+    final rows = await query.get();
+    final groups = <int, _HistoryGroup>{};
+
+    for (final row in rows) {
+      final set = row.readTable(db.setLogs);
+      final session = row.readTable(db.workoutSessions);
+      final sessionExercise = row.readTable(db.sessionExercises);
+      if (EquipmentType.fromName(sessionExercise.equipment) !=
+          exercise.equipment) {
+        continue;
+      }
+      final weight = set.actualWeight;
+      final reps = set.actualReps;
+      final rir = set.actualRir;
+      if (weight == null ||
+          !weight.isFinite ||
+          weight < 0 ||
+          reps == null ||
+          reps <= 0 ||
+          rir == null) {
+        continue;
+      }
+      final group = groups.putIfAbsent(
+        session.id,
+        () => _HistoryGroup(
+          sessionId: session.id,
+          date: session.completedAt ?? session.startedAt,
+        ),
+      );
+      group.add(
+        weight: weight,
+        reps: reps,
+        rir: rir,
+        estimate1Rm: exercise.equipment != EquipmentType.bodyweight,
+      );
+    }
+
+    final points = groups.values.map((group) => group.toPoint()).toList()
+      ..sort((a, b) => a.date.compareTo(b.date));
+    return points;
+  }
+
+  /// The RIR-adjusted strength trend inputs for the autoprogression engine.
+  ///
+  /// Reuses the completed set logs, so there is no duplicate performance table
+  /// and no migration. Points are returned oldest first and capped to the most
+  /// recent [limit] sessions.
+  Future<List<PerformancePoint>> getPerformanceHistory(
+    int exerciseId, {
+    int limit = 8,
+  }) async {
+    final exercise = await getExercise(exerciseId);
+    if (exercise == null || exercise.equipment == EquipmentType.bodyweight) {
+      return const [];
+    }
+    final exerciseRow = await (db.select(
+      db.exercises,
+    )..where((table) => table.id.equals(exerciseId))).getSingleOrNull();
+    final resetAt = exerciseRow?.progressionResetAt;
+    final blocks = await db.select(db.trainingBlocks).get();
+    final deloadSessions = <String>{
+      for (final block in blocks)
+        for (var week = 1; week <= block.lengthWeeks; week++)
+          if (week == block.deloadWeek) '${block.id}:$week',
+    };
+    final query =
+        db.select(db.setLogs).join([
+          innerJoin(
+            db.sessionExercises,
+            db.sessionExercises.id.equalsExp(db.setLogs.sessionExerciseId),
+          ),
+          innerJoin(
+            db.workoutSessions,
+            db.workoutSessions.id.equalsExp(db.sessionExercises.sessionId),
+          ),
+        ])..where(
+          db.sessionExercises.exerciseId.equals(exerciseId) &
+              db.setLogs.completed.equals(true) &
+              db.setLogs.isWarmup.equals(false) &
+              db.workoutSessions.completedAt.isNotNull(),
+        );
+    final rows = await query.get();
+    final groups = <int, _PerformanceGroup>{};
+
+    for (final row in rows) {
+      final set = row.readTable(db.setLogs);
+      final session = row.readTable(db.workoutSessions);
+      final sessionExercise = row.readTable(db.sessionExercises);
+      if (EquipmentType.fromName(sessionExercise.equipment) !=
+          exercise.equipment) {
+        continue;
+      }
+      final weight = set.actualWeight;
+      final reps = set.actualReps;
+      final rir = set.actualRir;
+      if (weight == null ||
+          !weight.isFinite ||
+          weight <= 0 ||
+          reps == null ||
+          reps <= 0 ||
+          rir == null ||
+          rir < 0 ||
+          rir > AutoProgressionEngine.maxRir) {
+        continue;
+      }
+      final date = session.completedAt ?? session.startedAt;
+      // Sessions that began before the reset belong to the old progression,
+      // even when they finish after it.
+      if (resetAt != null && !session.startedAt.isAfter(resetAt)) continue;
+      if (resetAt != null && !date.isAfter(resetAt)) continue;
+      if (resetAt != null &&
+          set.completedAt != null &&
+          !set.completedAt!.isAfter(resetAt)) {
+        continue;
+      }
+      final group = groups.putIfAbsent(
+        session.id,
+        () => _PerformanceGroup(
+          sessionId: session.id,
+          date: date,
+          plannedSets: sessionExercise.plannedSets,
+          blockId: session.blockId,
+          blockWeek: session.blockWeek,
+        ),
+      );
+      group.add(weight: weight, reps: reps, rir: rir, setNumber: set.setNumber);
+    }
+
+    final points =
+        groups.values
+            .where(
+              (group) =>
+                  group.isCompleteAndConsistent &&
+                  !deloadSessions.contains(
+                    '${group.blockId}:${group.blockWeek}',
+                  ),
+            )
+            .map((group) => group.toPoint())
+            .toList()
+          ..sort((a, b) => a.date.compareTo(b.date));
+    if (points.length > limit) {
+      return points.sublist(points.length - limit);
+    }
+    return points;
+  }
+
+  Future<List<Exercise>> getExercisesWithHistory() async {
+    final query = db.select(db.sessionExercises).join([
+      innerJoin(
+        db.exercises,
+        db.exercises.id.equalsExp(db.sessionExercises.exerciseId),
+      ),
+      innerJoin(
+        db.workoutSessions,
+        db.workoutSessions.id.equalsExp(db.sessionExercises.sessionId),
+      ),
+    ])..where(db.workoutSessions.completedAt.isNotNull());
+    final rows = await query.get();
+    final byId = <int, Exercise>{};
+    for (final row in rows) {
+      final exercise = _mapExercise(row.readTable(db.exercises));
+      byId[exercise.id] = exercise;
+    }
+    final result = byId.values.toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+    return result;
+  }
+
+  Future<PersonalRecords> getPersonalRecords(int exerciseId) async {
+    final points = await getExerciseHistory(exerciseId);
+    var heaviest = 0.0;
+    var mostReps = 0;
+    var best1Rm = 0.0;
+    var bestVolume = 0.0;
+    for (final point in points) {
+      heaviest = math.max(heaviest, point.topWeight);
+      mostReps = math.max(mostReps, point.mostReps);
+      best1Rm = math.max(best1Rm, point.estimated1Rm);
+      bestVolume = math.max(bestVolume, point.volume);
+    }
+    return PersonalRecords(
+      heaviestWeight: heaviest,
+      mostReps: mostReps,
+      bestEstimated1Rm: best1Rm,
+      bestVolume: bestVolume,
+    );
+  }
+}
+
+class _HistoryGroup {
+  _HistoryGroup({required this.sessionId, required this.date});
+
+  final int sessionId;
+  final DateTime date;
+  double _topWeight = 0;
+  int _topReps = 0;
+  double _best1Rm = 0;
+  double _volume = 0;
+  int _sets = 0;
+  int _totalReps = 0;
+  int _mostReps = 0;
+
+  void add({
+    required double weight,
+    required int reps,
+    required int rir,
+    bool estimate1Rm = true,
+  }) {
+    _sets++;
+    _totalReps += reps;
+    _mostReps = math.max(_mostReps, reps);
+    _volume += weight * reps;
+    final double e1rm = estimate1Rm
+        ? displayE1Rm(weight: weight, reps: reps, rir: rir)
+        : 0;
+    if (e1rm > _best1Rm) _best1Rm = e1rm;
+    if (weight > _topWeight || (weight == _topWeight && reps > _topReps)) {
+      _topWeight = weight;
+      _topReps = reps;
+    }
+  }
+
+  ExerciseHistoryPoint toPoint() {
+    return ExerciseHistoryPoint(
+      sessionId: sessionId,
+      date: date,
+      topWeight: _topWeight,
+      topReps: _topReps,
+      estimated1Rm: _best1Rm,
+      volume: _volume,
+      setsDone: _sets,
+      totalReps: _totalReps,
+      mostReps: _mostReps,
+    );
+  }
+}
+
+class _PerformanceGroup {
+  _PerformanceGroup({
+    required this.sessionId,
+    required this.date,
+    required this.plannedSets,
+    required this.blockId,
+    required this.blockWeek,
+  });
+
+  final int sessionId;
+  final DateTime date;
+  final int plannedSets;
+  final int? blockId;
+  final int? blockWeek;
+  final List<double> _e1rms = [];
+  final Set<int> _setNumbers = {};
+  double? _firstWeight;
+  bool _consistentLoad = true;
+  double _topE1rm = 0;
+  double _topWeight = 0;
+  int _topReps = 0;
+  int _topRir = 0;
+
+  bool get isCompleteAndConsistent =>
+      _e1rms.length == plannedSets &&
+      _setNumbers.length == plannedSets &&
+      _consistentLoad;
+
+  void add({
+    required double weight,
+    required int reps,
+    required int rir,
+    required int setNumber,
+  }) {
+    _setNumbers.add(setNumber);
+    final e1rm = rirAdjustedE1Rm(weight: weight, reps: reps, rir: rir);
+    if (e1rm <= 0) return;
+    if (_firstWeight == null) {
+      _firstWeight = weight;
+    } else if ((_firstWeight! - weight).abs() > 0.0001) {
+      _consistentLoad = false;
+    }
+    _e1rms.add(e1rm);
+    if (e1rm > _topE1rm) {
+      _topE1rm = e1rm;
+      _topWeight = weight;
+      _topReps = reps;
+      _topRir = rir;
+    }
+  }
+
+  PerformancePoint toPoint() {
+    final sorted = [..._e1rms]..sort();
+    double median = 0;
+    if (sorted.isNotEmpty) {
+      final middle = sorted.length ~/ 2;
+      median = sorted.length.isOdd
+          ? sorted[middle]
+          : (sorted[middle - 1] + sorted[middle]) / 2;
+    }
+    return PerformancePoint(
+      date: date,
+      bestE1rm: _topE1rm,
+      medianE1rm: median,
+      topWeight: _topWeight,
+      topReps: _topReps,
+      topRir: _topRir,
+      sets: sorted.length,
+    );
+  }
+}

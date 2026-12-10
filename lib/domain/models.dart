@@ -1,0 +1,557 @@
+import 'package:equatable/equatable.dart';
+
+import 'training_block.dart';
+
+enum EquipmentType {
+  barbell('Barbell'),
+  dumbbell('Dumbbell'),
+  machine('Machine'),
+  cable('Cable'),
+  bodyweight('Bodyweight');
+
+  const EquipmentType(this.label);
+
+  final String label;
+
+  static EquipmentType fromName(String value) {
+    return values.firstWhere(
+      (type) => type.name == value,
+      orElse: () => EquipmentType.bodyweight,
+    );
+  }
+}
+
+class Exercise extends Equatable {
+  const Exercise({
+    required this.id,
+    required this.name,
+    required this.equipment,
+    this.muscleGroup = 'Full body',
+    this.defaultSets = 3,
+    this.repMin = 8,
+    this.repMax = 12,
+    this.restSeconds = 120,
+    this.startingWeight,
+    this.notes,
+    this.archived = false,
+    this.profileKind,
+  });
+
+  final int id;
+  final String name;
+  final EquipmentType equipment;
+  final String muscleGroup;
+  final int defaultSets;
+  final int repMin;
+  final int repMax;
+  final int restSeconds;
+  final double? startingWeight;
+  final String? notes;
+  final bool archived;
+
+  /// Explicit progression classification (see `ExerciseProfileKind`), or
+  /// null to infer it from the exercise name.
+  final String? profileKind;
+
+  Exercise copyWith({
+    int? id,
+    String? name,
+    EquipmentType? equipment,
+    String? muscleGroup,
+    int? defaultSets,
+    int? repMin,
+    int? repMax,
+    int? restSeconds,
+    double? startingWeight,
+    bool clearStartingWeight = false,
+    String? notes,
+    bool? archived,
+    String? profileKind,
+    bool clearProfileKind = false,
+  }) {
+    return Exercise(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      equipment: equipment ?? this.equipment,
+      muscleGroup: muscleGroup ?? this.muscleGroup,
+      defaultSets: defaultSets ?? this.defaultSets,
+      repMin: repMin ?? this.repMin,
+      repMax: repMax ?? this.repMax,
+      restSeconds: restSeconds ?? this.restSeconds,
+      startingWeight: clearStartingWeight
+          ? null
+          : (startingWeight ?? this.startingWeight),
+      notes: notes ?? this.notes,
+      archived: archived ?? this.archived,
+      profileKind: clearProfileKind ? null : (profileKind ?? this.profileKind),
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+    id,
+    name,
+    equipment,
+    muscleGroup,
+    defaultSets,
+    repMin,
+    repMax,
+    restSeconds,
+    startingWeight,
+    notes,
+    archived,
+    profileKind,
+  ];
+}
+
+class Routine extends Equatable {
+  const Routine({required this.id, required this.name, this.position = 0});
+
+  final int id;
+  final String name;
+  final int position;
+
+  @override
+  List<Object?> get props => [id, name, position];
+}
+
+class RoutineExercise extends Equatable {
+  const RoutineExercise({
+    required this.id,
+    required this.routineId,
+    required this.exerciseId,
+    required this.position,
+    required this.sets,
+    required this.repMin,
+    required this.repMax,
+    required this.restSeconds,
+  });
+
+  final int id;
+  final int routineId;
+  final int exerciseId;
+  final int position;
+  final int sets;
+  final int repMin;
+  final int repMax;
+  final int restSeconds;
+
+  @override
+  List<Object?> get props => [
+    id,
+    routineId,
+    exerciseId,
+    position,
+    sets,
+    repMin,
+    repMax,
+    restSeconds,
+  ];
+}
+
+class RoutineExerciseView extends Equatable {
+  const RoutineExerciseView({
+    required this.routineExercise,
+    required this.exercise,
+  });
+
+  final RoutineExercise routineExercise;
+  final Exercise exercise;
+
+  int get sets => routineExercise.sets;
+  int get repMin => routineExercise.repMin;
+  int get repMax => routineExercise.repMax;
+  int get restSeconds => routineExercise.restSeconds;
+
+  @override
+  List<Object?> get props => [routineExercise, exercise];
+}
+
+class WorkoutSession extends Equatable {
+  const WorkoutSession({
+    required this.id,
+    this.routineId,
+    this.blockId,
+    this.blockWeek,
+    required this.startedAt,
+    this.completedAt,
+    this.notes,
+  });
+
+  final int id;
+  final int? routineId;
+  final int? blockId;
+  final int? blockWeek;
+  final DateTime startedAt;
+  final DateTime? completedAt;
+  final String? notes;
+
+  bool get isFinished => completedAt != null;
+
+  @override
+  List<Object?> get props => [
+    id,
+    routineId,
+    blockId,
+    blockWeek,
+    startedAt,
+    completedAt,
+    notes,
+  ];
+}
+
+class SessionExercise extends Equatable {
+  const SessionExercise({
+    required this.id,
+    required this.sessionId,
+    required this.exerciseId,
+    required this.position,
+    required this.plannedSets,
+    required this.repMin,
+    required this.repMax,
+    required this.restSeconds,
+    required this.equipment,
+    this.rirTarget = 2,
+    this.whyJson,
+  });
+
+  final int id;
+  final int sessionId;
+  final int exerciseId;
+  final int position;
+  final int plannedSets;
+  final int repMin;
+  final int repMax;
+  final int restSeconds;
+  final EquipmentType equipment;
+  final int rirTarget;
+  final String? whyJson;
+
+  @override
+  List<Object?> get props => [
+    id,
+    sessionId,
+    exerciseId,
+    position,
+    plannedSets,
+    repMin,
+    repMax,
+    restSeconds,
+    equipment,
+    rirTarget,
+    whyJson,
+  ];
+}
+
+class SetLog extends Equatable {
+  const SetLog({
+    required this.id,
+    required this.sessionExerciseId,
+    required this.setNumber,
+    required this.targetReps,
+    this.targetWeight,
+    this.targetRir = 2,
+    this.originalTargetReps,
+    this.originalTargetRir,
+    this.actualWeight,
+    this.actualReps,
+    this.actualRir,
+    this.completed = false,
+    this.isWarmup = false,
+    this.completedAt,
+  });
+
+  final int id;
+  final int sessionExerciseId;
+  final int setNumber;
+  final double? targetWeight;
+  final int targetReps;
+  final int targetRir;
+
+  /// The immutable prescription used for workout-level grading. In-session
+  /// adjustments may change [targetReps]/[targetRir], but not these values.
+  final int? originalTargetReps;
+  final int? originalTargetRir;
+  final double? actualWeight;
+  final int? actualReps;
+  final int? actualRir;
+  final bool completed;
+  final bool isWarmup;
+  final DateTime? completedAt;
+
+  bool get isDone => completed && !isWarmup;
+
+  SetLog copyWith({
+    double? targetWeight,
+    int? targetReps,
+    int? targetRir,
+    int? originalTargetReps,
+    int? originalTargetRir,
+    double? actualWeight,
+    bool clearActualWeight = false,
+    int? actualReps,
+    bool clearActualReps = false,
+    int? actualRir,
+    bool clearActualRir = false,
+    bool? completed,
+    bool? isWarmup,
+    DateTime? completedAt,
+    bool clearCompletedAt = false,
+  }) {
+    return SetLog(
+      id: id,
+      sessionExerciseId: sessionExerciseId,
+      setNumber: setNumber,
+      targetWeight: targetWeight ?? this.targetWeight,
+      targetReps: targetReps ?? this.targetReps,
+      targetRir: targetRir ?? this.targetRir,
+      originalTargetReps: originalTargetReps ?? this.originalTargetReps,
+      originalTargetRir: originalTargetRir ?? this.originalTargetRir,
+      actualWeight: clearActualWeight
+          ? null
+          : (actualWeight ?? this.actualWeight),
+      actualReps: clearActualReps ? null : (actualReps ?? this.actualReps),
+      actualRir: clearActualRir ? null : (actualRir ?? this.actualRir),
+      completed: completed ?? this.completed,
+      isWarmup: isWarmup ?? this.isWarmup,
+      completedAt: clearCompletedAt ? null : (completedAt ?? this.completedAt),
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+    id,
+    sessionExerciseId,
+    setNumber,
+    targetWeight,
+    targetReps,
+    targetRir,
+    originalTargetReps,
+    originalTargetRir,
+    actualWeight,
+    actualReps,
+    actualRir,
+    completed,
+    isWarmup,
+    completedAt,
+  ];
+}
+
+class ExerciseProgress extends Equatable {
+  const ExerciseProgress({
+    required this.exerciseId,
+    this.nextWeight,
+    this.nextReps = const [],
+    this.nextRirs = const [],
+    this.failureCount = 0,
+    this.atMaxLoad = false,
+    this.effortPhase = 0,
+    this.deloadCooldown = 0,
+    this.reentrySessionsRemaining = 0,
+    this.rirOverride,
+    this.whyJson,
+    this.updatedAt,
+  });
+
+  final int exerciseId;
+  final double? nextWeight;
+  final List<int> nextReps;
+  final List<int> nextRirs;
+  final int failureCount;
+  final bool atMaxLoad;
+  final int effortPhase;
+  final int deloadCooldown;
+  final int reentrySessionsRemaining;
+
+  /// One-session RIR target that replaces the block ramp for the next
+  /// session (set by a large-miss repeat that eases effort to RIR 2).
+  /// Cleared by the next finished session.
+  final int? rirOverride;
+  final String? whyJson;
+  final DateTime? updatedAt;
+
+  @override
+  List<Object?> get props => [
+    exerciseId,
+    nextWeight,
+    nextReps,
+    nextRirs,
+    failureCount,
+    atMaxLoad,
+    effortPhase,
+    deloadCooldown,
+    reentrySessionsRemaining,
+    rirOverride,
+    whyJson,
+    updatedAt,
+  ];
+}
+
+class SessionExerciseView extends Equatable {
+  const SessionExerciseView({
+    required this.sessionExercise,
+    required this.exercise,
+    required this.sets,
+  });
+
+  final SessionExercise sessionExercise;
+  final Exercise exercise;
+  final List<SetLog> sets;
+
+  @override
+  List<Object?> get props => [sessionExercise, exercise, sets];
+}
+
+class SessionDetail extends Equatable {
+  const SessionDetail({
+    required this.session,
+    required this.routineName,
+    this.block,
+    required this.exercises,
+  });
+
+  final WorkoutSession session;
+  final String? routineName;
+  final BlockContext? block;
+  final List<SessionExerciseView> exercises;
+
+  @override
+  List<Object?> get props => [session, routineName, block, exercises];
+}
+
+class ExercisePreview extends Equatable {
+  const ExercisePreview({
+    required this.routineExercise,
+    this.progress,
+    this.nextWeight,
+    this.nextReps = const [],
+    this.nextRirs = const [],
+    this.whyJson,
+  });
+
+  final RoutineExerciseView routineExercise;
+  final ExerciseProgress? progress;
+  final double? nextWeight;
+  final List<int> nextReps;
+  final List<int> nextRirs;
+  final String? whyJson;
+
+  bool get isFirstTime =>
+      nextWeight == null &&
+      routineExercise.exercise.equipment != EquipmentType.bodyweight;
+
+  @override
+  List<Object?> get props => [
+    routineExercise,
+    progress,
+    nextWeight,
+    nextReps,
+    nextRirs,
+    whyJson,
+  ];
+}
+
+class WorkoutPreview extends Equatable {
+  const WorkoutPreview({
+    required this.routine,
+    this.block,
+    required this.exercises,
+  });
+
+  final Routine routine;
+  final BlockContext? block;
+  final List<ExercisePreview> exercises;
+
+  @override
+  List<Object?> get props => [routine, block, exercises];
+}
+
+class WorkoutSummary extends Equatable {
+  const WorkoutSummary({
+    required this.sessionId,
+    required this.date,
+    required this.routineName,
+    required this.setsDone,
+    required this.totalSets,
+    required this.volume,
+    required this.duration,
+  });
+
+  final int sessionId;
+  final DateTime date;
+  final String? routineName;
+  final int setsDone;
+  final int totalSets;
+  final double volume;
+  final Duration duration;
+
+  @override
+  List<Object?> get props => [
+    sessionId,
+    date,
+    routineName,
+    setsDone,
+    totalSets,
+    volume,
+    duration,
+  ];
+}
+
+class ExerciseHistoryPoint extends Equatable {
+  const ExerciseHistoryPoint({
+    required this.sessionId,
+    required this.date,
+    required this.topWeight,
+    required this.topReps,
+    required this.estimated1Rm,
+    required this.volume,
+    required this.setsDone,
+    required this.totalReps,
+    required this.mostReps,
+  });
+
+  final int sessionId;
+  final DateTime date;
+  final double topWeight;
+  final int topReps;
+  final double estimated1Rm;
+  final double volume;
+  final int setsDone;
+  final int totalReps;
+  final int mostReps;
+
+  @override
+  List<Object?> get props => [
+    sessionId,
+    date,
+    topWeight,
+    topReps,
+    estimated1Rm,
+    volume,
+    setsDone,
+    totalReps,
+    mostReps,
+  ];
+}
+
+class PersonalRecords extends Equatable {
+  const PersonalRecords({
+    this.heaviestWeight = 0,
+    this.mostReps = 0,
+    this.bestEstimated1Rm = 0,
+    this.bestVolume = 0,
+  });
+
+  final double heaviestWeight;
+  final int mostReps;
+  final double bestEstimated1Rm;
+  final double bestVolume;
+
+  @override
+  List<Object?> get props => [
+    heaviestWeight,
+    mostReps,
+    bestEstimated1Rm,
+    bestVolume,
+  ];
+}

@@ -1,0 +1,189 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overload redesign — A · Paper (soft minimal)</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#101012; color:#EDEDF0; font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; padding:40px 28px 64px; }
+  .head { max-width:1240px; margin:0 auto 26px; }
+  .head .kick { font-size:11px; font-weight:700; letter-spacing:.14em; color:#8E8EA3; text-transform:uppercase; }
+  .head h1 { font-size:30px; letter-spacing:-.02em; margin:8px 0 10px; }
+  .head p { color:#A6A6B3; font-size:14px; line-height:1.6; max-width:640px; }
+  .row { display:flex; gap:28px; justify-content:center; flex-wrap:wrap; max-width:1240px; margin:0 auto; }
+  .fig figcaption { text-align:center; color:#8E8EA3; font-size:12px; margin-top:12px; font-weight:600; letter-spacing:.06em; }
+
+  /* phone frame */
+  .phone { width:375px; height:780px; border-radius:46px; background:#FAFAF7; color:#1A1917; overflow:hidden; position:relative; box-shadow:0 24px 60px rgba(0,0,0,.5); display:flex; flex-direction:column; }
+  .status { height:44px; display:flex; align-items:flex-end; justify-content:space-between; padding:0 26px 4px; font-size:13px; font-weight:600; }
+  .status .dots { letter-spacing:2px; font-size:10px; }
+  .screen { flex:1; overflow:hidden; padding:14px 20px 0; }
+  .nav { margin:10px 16px 20px; height:64px; border-radius:28px; background:#fff; box-shadow:0 8px 24px rgba(26,25,23,.08); display:flex; align-items:center; padding:0 8px; }
+  .nav .item { flex:1; display:flex; flex-direction:column; align-items:center; gap:3px; font-size:10.5px; color:#66635C; font-weight:500; }
+  .nav .item .ic { width:52px; height:30px; border-radius:999px; display:flex; align-items:center; justify-content:center; font-size:16px; }
+  .nav .item.on { color:#1A1917; font-weight:700; }
+  .nav .item.on .ic { background:#F1EFE9; }
+
+  .h-title { font-size:15px; font-weight:700; text-align:center; margin:6px 0 18px; }
+  .sec { font-size:12px; font-weight:700; letter-spacing:.08em; color:#66635C; text-transform:uppercase; margin:20px 2px 10px; }
+  .card { background:#fff; border-radius:22px; box-shadow:0 6px 18px rgba(26,25,23,.05); padding:16px; margin-bottom:10px; }
+  .rrow { display:flex; align-items:center; gap:13px; }
+  .tile { width:44px; height:44px; border-radius:14px; background:#F1EFE9; display:flex; align-items:center; justify-content:center; font-size:19px; flex:none; }
+  .rname { font-size:15.5px; font-weight:700; letter-spacing:-.01em; }
+  .rmeta { font-size:12.5px; color:#66635C; margin-top:2px; }
+  .rprev { font-size:11.5px; color:#8A877F; margin-top:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .play { width:42px; height:42px; border-radius:13px; background:#1A1917; color:#fff; display:flex; align-items:center; justify-content:center; font-size:15px; flex:none; margin-left:auto; }
+  .chev { color:#B9B6AD; font-size:17px; flex:none; }
+  .next { font-size:10px; font-weight:800; color:#2563EB; background:#DBEAFE; padding:3px 8px; border-radius:999px; margin-left:8px; vertical-align:2px; }
+  .prog { display:flex; align-items:center; gap:13px; background:#fff; border-radius:22px; box-shadow:0 6px 18px rgba(26,25,23,.05); padding:16px; margin-bottom:10px; }
+  .prog .tile { background:#EEF2FE; color:#2563EB; }
+  .fab { position:absolute; right:18px; bottom:104px; background:#1A1917; color:#fff; border-radius:999px; padding:14px 20px; font-size:14px; font-weight:700; box-shadow:0 12px 26px rgba(26,25,23,.22); }
+  .foot-note { font-size:12px; color:#8A877F; line-height:1.55; padding:8px 4px 0; }
+
+  /* today */
+  .date { font-size:12px; font-weight:700; letter-spacing:.12em; color:#66635C; }
+  .date b { color:#2563EB; }
+  .today-h { font-size:34px; font-weight:800; letter-spacing:-.03em; margin:4px 0 14px; }
+  .blockpill { display:inline-flex; gap:7px; align-items:center; background:#EEF2FE; color:#2563EB; font-size:12.5px; font-weight:700; padding:7px 12px; border-radius:999px; margin-bottom:16px; }
+  .stats { display:flex; padding:4px 2px 14px; }
+  .stats .s { flex:1; }
+  .stats .s + .s { border-left:1px solid #ECE9E1; padding-left:16px; }
+  .stats .n { font-size:24px; font-weight:800; }
+  .stats .l { font-size:10.5px; font-weight:600; letter-spacing:.08em; color:#66635C; margin-top:2px; }
+  .nx-kick { font-size:11px; font-weight:800; letter-spacing:.1em; color:#2563EB; }
+  .nx-name { font-size:24px; font-weight:800; letter-spacing:-.02em; margin:6px 0 2px; }
+  .nx-sub { font-size:13px; color:#66635C; margin-bottom:16px; }
+  .start { background:#1A1917; color:#fff; border-radius:999px; text-align:center; padding:17px; font-size:16px; font-weight:700; margin-bottom:18px; }
+  .exrow { display:flex; align-items:center; gap:12px; padding:11px 2px; border-top:1px solid #F0EEE7; }
+  .exrow .tile { width:38px; height:38px; border-radius:12px; font-size:16px; }
+  .exrow .nm { font-size:14.5px; font-weight:700; }
+  .exrow .mt { font-size:12px; color:#66635C; margin-top:1px; }
+  .exrow .ld { margin-left:auto; text-align:right; }
+  .exrow .ld .w { font-size:16px; font-weight:800; }
+  .exrow .ld .r { font-size:11px; color:#B45309; font-weight:700; margin-top:1px; }
+
+  /* program detail */
+  .back { font-size:14px; font-weight:600; color:#2563EB; margin-bottom:12px; }
+  .p-kick { font-size:11px; font-weight:800; letter-spacing:.12em; color:#2563EB; }
+  .p-name { font-size:27px; font-weight:800; letter-spacing:-.02em; margin:6px 0 4px; line-height:1.15; }
+  .p-meta { font-size:13px; color:#66635C; margin-bottom:18px; }
+  .day { background:#fff; border-radius:20px; box-shadow:0 6px 18px rgba(26,25,23,.05); padding:15px 16px; margin-bottom:10px; }
+  .day .rrow .rname { font-size:15px; }
+  .day.sel { outline:2px solid #1A1917; outline-offset:-2px; }
+  .day .expand { margin-top:12px; border-top:1px solid #F0EEE7; padding-top:6px; }
+  .day .expand .ex { display:flex; justify-content:space-between; font-size:13px; padding:7px 0; border-bottom:1px solid #F6F4EE; }
+  .day .expand .ex:last-child { border-bottom:none; }
+  .day .expand .v { font-weight:700; font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <div class="kick">Overload redesign · Direction A</div>
+    <h1>Paper — soft minimal light</h1>
+    <p>The current direction, finished properly: warm paper surfaces, borderless cards, pill actions, one blue accent reserved for state. Routines group into programs; tap a program to see its days.</p>
+  </div>
+  <div class="row">
+
+    <figure class="fig">
+      <div class="phone">
+        <div class="status"><span>9:41</span><span class="dots">●●●○</span></div>
+        <div class="screen">
+          <div class="h-title">Routines</div>
+          <div class="sec">Your routines</div>
+          <div class="card"><div class="rrow"><div class="tile">▤</div><div><div class="rname">Full Body A</div><div class="rmeta">6 exercises · 18 sets</div></div><div class="play">▶</div></div></div>
+          <div class="card"><div class="rrow"><div class="tile">▤</div><div><div class="rname">Full Body B<span class="next">NEXT</span></div><div class="rmeta">6 exercises · 18 sets</div></div><div class="play">▶</div></div></div>
+          <div class="card"><div class="rrow"><div class="tile">▤</div><div><div class="rname">Session P — Push</div><div class="rmeta">4 exercises · 13 sets</div></div><div class="play">▶</div></div></div>
+          <div class="sec">Programs</div>
+          <div class="prog"><div class="tile">Ⅰ</div><div><div class="rname">JN Fundamentals</div><div class="rmeta">3 days/wk · 3 workouts</div></div><div class="chev" style="margin-left:auto">›</div></div>
+          <div class="prog"><div class="tile">Ⅱ</div><div><div class="rname">JN Essentials 3x</div><div class="rmeta">3 days/wk · 3 workouts</div></div><div class="chev" style="margin-left:auto">›</div></div>
+          <div class="prog"><div class="tile">Ⅲ</div><div><div class="rname">JN Upper/Lower</div><div class="rmeta">6 days/wk · 6 workouts</div></div><div class="chev" style="margin-left:auto">›</div></div>
+          <div class="prog"><div class="tile">Ⅳ</div><div><div class="rname">JN Full Body 4x</div><div class="rmeta">4 days/wk · 4 workouts</div></div><div class="chev" style="margin-left:auto">›</div></div>
+          <div class="prog"><div class="tile">Ⅴ</div><div><div class="rname">JN Min-Max 5x</div><div class="rmeta">5 days/wk · 5 workouts</div></div><div class="chev" style="margin-left:auto">›</div></div>
+        </div>
+        <div class="fab">＋ New routine</div>
+        <div class="nav">
+          <div class="item"><div class="ic">▦</div>Today</div>
+          <div class="item on"><div class="ic">▤</div>Routines</div>
+          <div class="item"><div class="ic">↗</div>Progress</div>
+          <div class="item"><div class="ic">◷</div>History</div>
+          <div class="item"><div class="ic">⚙️</div>Settings</div>
+        </div>
+      </div>
+      <figcaption>1 · ROUTINES HOME — GROUPED</figcaption>
+    </figure>
+
+    <figure class="fig">
+      <div class="phone">
+        <div class="status"><span>9:41</span><span class="dots">●●●○</span></div>
+        <div class="screen">
+          <div class="back">‹ Routines</div>
+          <div class="p-kick">JEFF NIPPARD PROGRAM</div>
+          <div class="p-name">Upper/Lower<br>Size &amp; Strength</div>
+          <div class="p-meta">6 days/week · Wave 1, Week 1 workouts</div>
+          <div class="day"><div class="rrow"><div class="tile">L</div><div><div class="rname">Lower 1</div><div class="rmeta">6 exercises · 18 sets</div></div><div class="play">▶</div></div></div>
+          <div class="day sel">
+            <div class="rrow"><div class="tile">U</div><div><div class="rname">Upper 1</div><div class="rmeta">6 exercises · 17 sets</div></div><div class="play">▶</div></div>
+            <div class="expand">
+              <div class="ex"><span>Barbell Bench Press</span><span class="v">3 × 4–8</span></div>
+              <div class="ex"><span>Lat Pulldown</span><span class="v">3 × 8–12</span></div>
+              <div class="ex"><span>Pause DB Incline Press</span><span class="v">3 × 6–10</span></div>
+              <div class="ex"><span>Barbell Bent Over Row</span><span class="v">3 × 16–24</span></div>
+              <div class="ex"><span>Machine Shoulder Press</span><span class="v">2 × 10–14</span></div>
+              <div class="ex"><span>Machine Lateral Raise</span><span class="v">3 × 12–20</span></div>
+            </div>
+          </div>
+          <div class="day"><div class="rrow"><div class="tile">L</div><div><div class="rname">Lower 2</div><div class="rmeta">5 exercises · 14 sets</div></div><div class="play">▶</div></div></div>
+          <div class="day"><div class="rrow"><div class="tile">U</div><div><div class="rname">Upper 2</div><div class="rmeta">7 exercises · 19 sets</div></div><div class="play">▶</div></div></div>
+          <div class="foot-note">Tap a day to expand its exercises, ▶ to start it, or tap a day title to edit the workout.</div>
+        </div>
+        <div class="nav">
+          <div class="item"><div class="ic">▦</div>Today</div>
+          <div class="item on"><div class="ic">▤</div>Routines</div>
+          <div class="item"><div class="ic">↗</div>Progress</div>
+          <div class="item"><div class="ic">◷</div>History</div>
+          <div class="item"><div class="ic">⚙️</div>Settings</div>
+        </div>
+      </div>
+      <figcaption>2 · PROGRAM DETAIL — DAYS</figcaption>
+    </figure>
+
+    <figure class="fig">
+      <div class="phone">
+        <div class="status"><span>9:41</span><span class="dots">●●●○</span></div>
+        <div class="screen">
+          <div class="date"><b>OVERLOAD</b>&nbsp;&nbsp;WEDNESDAY, 9 DECEMBER</div>
+          <div class="today-h">Today</div>
+          <div class="blockpill">▦ Block 1 · Week 4 of 6 · RIR 1</div>
+          <div class="card">
+            <div class="stats">
+              <div class="s"><div class="n">0</div><div class="l">WORKOUTS</div></div>
+              <div class="s"><div class="n">0</div><div class="l">SETS</div></div>
+              <div class="s"><div class="n">0</div><div class="l">KG LIFTED</div></div>
+            </div>
+            <div class="rmeta">No sets logged in the last 7 days.</div>
+          </div>
+          <div class="card" style="margin-top:14px">
+            <div class="nx-kick">Next workout · Change</div>
+            <div class="nx-name">Full Body B</div>
+            <div class="nx-sub">6 exercises · 18 sets</div>
+            <div class="start">▶&nbsp;&nbsp;Start workout</div>
+            <div class="exrow"><div class="tile">▤</div><div><div class="nm">Barbell Romanian Deadlift</div><div class="mt">3 × 6–10 · 2:30 rest</div></div><div class="ld"><div class="w">40 × 8</div><div class="r">● RIR 2</div></div></div>
+            <div class="exrow"><div class="tile">▤</div><div><div class="nm">Dumbbell Bench Press</div><div class="mt">3 × 8–15 · 2 min rest</div></div><div class="ld"><div class="w">10 × 12</div><div class="r">● RIR 2</div></div></div>
+            <div class="exrow"><div class="tile">●</div><div><div class="nm">Pull-Up</div><div class="mt">3 × 6–12 · 2 min rest</div></div><div class="ld"><div class="w">BW × 9</div><div class="r">● RIR 2</div></div></div>
+          </div>
+        </div>
+        <div class="nav">
+          <div class="item on"><div class="ic">▦</div>Today</div>
+          <div class="item"><div class="ic">▤</div>Routines</div>
+          <div class="item"><div class="ic">↗</div>Progress</div>
+          <div class="item"><div class="ic">◷</div>History</div>
+          <div class="item"><div class="ic">⚙️</div>Settings</div>
+        </div>
+      </div>
+      <figcaption>3 · TODAY</figcaption>
+    </figure>
+
+  </div>
+</body>
+</html>

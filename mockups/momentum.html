@@ -1,0 +1,628 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overload — Momentum concept</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  @keyframes moPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(190, 242, 100, 0.26); }
+    50% { box-shadow: 0 0 0 6px rgba(190, 242, 100, 0); }
+  }
+
+  .momentum-screen .appbar { padding-bottom: 7px; }
+  .momentum-screen .appbar h2 { font-size: 16px; }
+  .momentum-screen .appbar .sub { color: #8f9a84; font-size: 9px; }
+
+  .mo-hero {
+    position: relative;
+    padding: 14px 14px 11px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background:
+      radial-gradient(220px 140px at 92% -16%, rgba(190, 242, 100, 0.16), transparent 70%),
+      linear-gradient(150deg, #171b13, #10120e);
+  }
+  .mo-hero .mh-top { display: flex; align-items: center; gap: 6px; color: #9ca894; font-size: 8px; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; }
+  .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: moPulse 2.4s infinite; }
+  .mo-hero .mh-top .chip { margin-left: auto; border-color: rgba(190,242,100,.22); background: var(--accent-soft); color: var(--accent-ink); font-size: 7.5px; letter-spacing: 0.07em; }
+  .mo-hero .mh-main { display: flex; align-items: baseline; gap: 7px; margin-top: 8px; }
+  .mo-hero .mh-main b { font-size: 31px; line-height: 1; font-weight: 850; letter-spacing: -0.05em; color: var(--accent); }
+  .mo-hero .mh-main span { color: #a3a3a3; font-size: 8.5px; font-weight: 600; }
+  .mo-hero .mh-sub { margin-top: 4px; color: #7e8a74; font-size: 8px; font-weight: 600; }
+  .mo-hero .spark { display: block; width: 100%; height: 38px; margin-top: 4px; }
+  .mo-hero .mh-foot { display: flex; align-items: center; gap: 6px; margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--line); color: #8b9680; font-size: 8px; font-weight: 600; }
+  .mo-hero .mh-foot b { color: var(--ink); font-weight: 800; }
+  .mo-hero .mh-foot .unlock { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--accent-ink); }
+
+  .mo-section { display: flex; align-items: center; gap: 8px; margin: 13px 2px 9px; }
+  .mo-section .ms-title { font-size: 10px; font-weight: 850; letter-spacing: 0.02em; }
+  .mo-section .ms-meta { color: var(--muted); font-size: 8px; font-weight: 600; }
+  .mo-section .chip { margin-left: auto; font-size: 7.5px; padding: 4px 7px; }
+
+  .timeline { margin-top: 2px; }
+  .tl-item { display: grid; grid-template-columns: 21px 1fr; gap: 8px; }
+  .tl-rail { display: flex; flex-direction: column; align-items: center; }
+  .tl-node {
+    display: grid; place-items: center;
+    width: 16px; height: 16px;
+    margin-top: 7px;
+    border: 1px solid #3a4232;
+    border-radius: 50%;
+    background: var(--screen-bg);
+    color: #101408;
+    font-size: 8px;
+    font-weight: 900;
+  }
+  .tl-item.done .tl-node { border-color: var(--accent); background: var(--accent); }
+  .tl-item.active .tl-node { border: 4px solid var(--accent); animation: moPulse 2s infinite; }
+  .tl-item.upcoming .tl-node { border-style: dashed; }
+  .tl-rail .tl-line { flex: 1; width: 1px; min-height: 6px; background: #262c21; }
+  .tl-item.done .tl-rail .tl-line { background: rgba(190, 242, 100, 0.28); }
+
+  .tl-body { padding-bottom: 8px; min-width: 0; }
+  .tl-set {
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+  }
+  .tl-item.done .tl-set { background: rgba(18, 20, 16, 0.55); }
+  .tl-item.active .tl-set {
+    border-color: rgba(190, 242, 100, 0.34);
+    background: linear-gradient(145deg, rgba(190, 242, 100, 0.10), rgba(190, 242, 100, 0.025));
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  }
+  .tl-set .ts-row { display: flex; align-items: center; gap: 7px; }
+  .tl-set .ts-title { font-size: 9px; font-weight: 800; letter-spacing: 0.03em; }
+  .tl-set .ts-load { margin-left: auto; font-size: 13px; font-weight: 850; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .tl-set .ts-load span { color: var(--muted); font-size: 8px; font-weight: 650; letter-spacing: 0; }
+  .tl-set .ts-meta { display: flex; align-items: center; gap: 5px; margin-top: 3px; color: var(--muted); font-size: 8px; font-weight: 600; }
+  .tl-set .ts-meta .amber { color: #fbbf24; font-weight: 750; }
+  .tl-set .ts-meta .lime { color: var(--accent); font-weight: 750; }
+  .tl-set .ts-check { color: var(--accent); font-size: 9px; font-weight: 900; }
+  .tl-set .ts-time { margin-left: auto; color: #6b7563; font-size: 7.5px; font-weight: 650; }
+
+  /* active inline logger */
+  .tl-active-log { display: grid; grid-template-columns: 1fr 14px 1fr 36px; gap: 5px; align-items: center; margin-top: 8px; }
+  .mo-field { display: flex; align-items: baseline; gap: 4px; height: 31px; padding: 0 7px; border: 1px solid #31382b; border-radius: 7px; background: #0d0f0b; }
+  .mo-field label { color: #77816d; font-size: 6.5px; font-weight: 850; letter-spacing: 0.08em; }
+  .mo-field b { margin-left: auto; font-size: 13px; font-weight: 850; font-variant-numeric: tabular-nums; }
+  .tl-active-log .x { color: #6b7563; font-size: 9px; text-align: center; }
+  .tl-active-log .log-btn { display: grid; place-items: center; height: 31px; border: 0; border-radius: 7px; background: var(--accent); color: #101408; font-size: 13px; font-weight: 900; }
+
+  .tl-adapt {
+    display: flex; align-items: flex-start; gap: 7px;
+    margin: 0 0 8px 29px;
+    padding: 8px 9px;
+    border: 1px solid rgba(190, 242, 100, 0.2);
+    border-radius: 10px;
+    background: rgba(190, 242, 100, 0.06);
+  }
+  .tl-adapt .wa { color: var(--accent); font-size: 11px; line-height: 1.3; }
+  .tl-adapt .ta-copy { min-width: 0; }
+  .tl-adapt b { display: block; color: var(--accent-ink); font-size: 8px; font-weight: 800; }
+  .tl-adapt span { display: block; margin-top: 2px; color: #94a089; font-size: 7.5px; line-height: 1.45; }
+  .tl-adapt button { margin-left: auto; flex: 0 0 auto; padding: 3px 6px; border: 1px solid rgba(190,242,100,.22); border-radius: 5px; background: transparent; color: var(--accent-ink); font: inherit; font-size: 7px; font-weight: 800; }
+
+  .mo-rest { margin: 2px 18px 6px; }
+  .mo-rest .restbar { margin: 0; }
+  .mo-rest .restbar { border-color: rgba(190, 242, 100, 0.18); background: #12150f; }
+
+  /* Phone 2 — adjustment sheet */
+  .mo-dim { flex: 0 0 auto; height: 146px; padding: 0 20px; opacity: 0.3; }
+  .mo-dim .d-title { font-size: 18px; font-weight: 800; letter-spacing: -0.03em; }
+  .mo-dim .d-sub { margin-top: 3px; color: var(--muted); font-size: 8.5px; font-weight: 600; }
+  .mo-dim .d-hero { margin-top: 11px; height: 64px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+  .mo-dim .d-row { display: flex; gap: 7px; margin-top: 9px; }
+  .mo-dim .d-row span { flex: 1; height: 29px; border-radius: 8px; background: var(--soft); }
+
+  .mo-sheet {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    border-radius: 25px 25px 0 0;
+    background: #11140f;
+    box-shadow: 0 -24px 60px rgba(0,0,0,.6), inset 0 1px 0 rgba(190,242,100,.08);
+  }
+  .mo-grab { width: 36px; height: 4px; margin: 10px auto 8px; border-radius: 3px; background: #31382b; }
+  .mo-sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 20px; scrollbar-width: none; }
+  .mo-sheet-body::-webkit-scrollbar { display: none; }
+  .mo-kicker { display: flex; align-items: center; gap: 6px; color: var(--accent); font-size: 8px; font-weight: 850; letter-spacing: 0.12em; text-transform: uppercase; }
+  .mo-kicker .pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: moPulse 2s infinite; }
+  .mo-title { margin: 8px 0 5px; font-size: 25px; line-height: 1.02; letter-spacing: -0.045em; }
+  .mo-sub { margin: 0; color: #98a38e; font-size: 9.5px; line-height: 1.55; }
+
+  .mo-compare { display: flex; align-items: flex-end; gap: 6px; margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: #0c0e0a; }
+  .mo-compare .bar-col { flex: 1; }
+  .mo-compare .bar-label { display: flex; justify-content: space-between; color: #7c8772; font-size: 7px; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; }
+  .mo-compare .bar-track { height: 32px; margin-top: 5px; border-radius: 5px; background: #191d15; }
+  .mo-compare .bar-fill { height: 100%; border-radius: 5px; background: #333b2c; }
+  .mo-compare .bar-fill.now { background: linear-gradient(90deg, #9fcc4a, var(--accent)); }
+  .mo-compare .bar-val { margin-top: 4px; font-size: 15px; font-weight: 850; letter-spacing: -0.03em; }
+  .mo-compare .bar-val small { color: var(--muted); font-size: 7.5px; font-weight: 650; letter-spacing: 0; }
+  .mo-compare .cmp-arrow { flex: 0 0 18px; padding-bottom: 20px; text-align: center; color: #6b7563; font-size: 13px; }
+
+  .mo-options { margin-top: 12px; }
+  .mo-options .opt {
+    display: flex; align-items: flex-start; gap: 9px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: transparent;
+  }
+  .mo-options .opt + .opt { margin-top: 6px; }
+  .mo-options .opt.sel { border-color: rgba(190,242,100,.38); background: rgba(190,242,100,.075); }
+  .mo-options .radio { display: grid; place-items: center; flex: 0 0 15px; height: 15px; margin-top: 1px; border: 1px solid #4a5441; border-radius: 50%; }
+  .mo-options .opt.sel .radio { border-color: var(--accent); background: var(--accent); }
+  .mo-options .opt.sel .radio::after { content: ""; width: 5px; height: 5px; border-radius: 50%; background: #101408; }
+  .mo-options .opt b { display: block; font-size: 9px; font-weight: 800; }
+  .mo-options .opt span { display: block; margin-top: 2px; color: #8e9984; font-size: 7.5px; line-height: 1.45; }
+  .mo-options .opt.dim { opacity: .58; }
+  .mo-options .tag { margin-left: auto; flex: 0 0 auto; padding: 3px 5px; border-radius: 4px; background: var(--accent-soft); color: var(--accent-ink); font-size: 6.5px; font-weight: 800; letter-spacing: 0.04em; }
+
+  .mo-session-note { display: flex; align-items: center; gap: 6px; margin-top: 11px; color: #7c8772; font-size: 7.5px; font-weight: 600; }
+  .mo-session-note .nline { flex: 1; height: 1px; background: var(--line); }
+
+  .mo-sheet-foot { flex: 0 0 auto; padding: 10px 20px 15px; border-top: 1px solid var(--line); background: #11140f; }
+  .mo-sheet-foot .btn { min-height: 45px; border-radius: 13px; }
+  .mo-sheet-foot .under { margin-top: 6px; text-align: center; color: #747f6a; font-size: 7.5px; font-weight: 600; }
+
+  /* Phone 3 — summary */
+  .sum-hero { padding: 16px 14px 14px; border: 1px solid var(--line); border-radius: 20px; background: radial-gradient(240px 140px at 90% -20%, rgba(190,242,100,.17), transparent 70%), #12150f; }
+  .sum-hero .sh-top { display: flex; align-items: center; gap: 6px; }
+  .sum-hero .sh-badge { padding: 4px 7px; border-radius: 5px; background: var(--accent); color: #101408; font-size: 7px; font-weight: 900; letter-spacing: 0.08em; }
+  .sum-hero .sh-top span:last-child { margin-left: auto; color: #8a957f; font-size: 7.5px; font-weight: 650; }
+  .sum-hero .sh-main { margin-top: 10px; font-size: 27px; line-height: 1.02; font-weight: 850; letter-spacing: -0.05em; }
+  .sum-hero .sh-main span { color: var(--accent); }
+  .sum-hero .sh-sub { margin-top: 5px; color: #9aa591; font-size: 8.5px; font-weight: 600; }
+  .sum-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 12px; }
+  .sum-stats .stat { padding: 8px 9px; border: 1px solid var(--line); border-radius: 10px; background: #0d0f0b; }
+  .sum-stats .stat b { display: block; font-size: 15px; font-weight: 850; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .sum-stats .stat b small { color: var(--muted); font-size: 7px; font-weight: 650; letter-spacing: 0; }
+  .sum-stats .stat span { display: block; margin-top: 2px; color: #7c8772; font-size: 7px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+
+  .proj-card { margin-top: 10px; padding: 13px 14px 9px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+  .proj-card .pc-top { display: flex; align-items: center; gap: 6px; color: #9aa591; font-size: 7.5px; font-weight: 800; letter-spacing: 0.09em; text-transform: uppercase; }
+  .proj-card .pc-top .chip { margin-left: auto; font-size: 6.5px; }
+  .proj-chart { display: block; width: 100%; height: 86px; margin-top: 3px; }
+  .proj-labels { display: flex; justify-content: space-between; padding: 0 4px 2px; color: #757f6b; font-size: 7px; font-weight: 700; }
+  .proj-labels .today { color: var(--accent); }
+
+  .next-card-mo { margin-top: 10px; padding: 12px 14px; border: 1px solid rgba(190,242,100,.3); border-radius: 16px; background: linear-gradient(140deg, rgba(190,242,100,.09), rgba(190,242,100,.02)); }
+  .next-card-mo .nc-top { display: flex; align-items: center; gap: 6px; color: var(--accent-ink); font-size: 7.5px; font-weight: 850; letter-spacing: 0.1em; }
+  .next-card-mo .nc-main { display: flex; align-items: baseline; gap: 5px; margin-top: 5px; font-size: 21px; font-weight: 850; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+  .next-card-mo .nc-main span { color: #9aa591; font-size: 8.5px; font-weight: 650; letter-spacing: 0; }
+  .next-card-mo .nc-foot { display: flex; align-items: center; gap: 6px; margin-top: 7px; color: #98a38e; font-size: 7.5px; line-height: 1.45; }
+  .next-card-mo .nc-foot .wand { color: var(--accent); font-size: 10px; }
+  .unlock-line { display: flex; align-items: center; gap: 7px; margin-top: 8px; }
+  .unlock-line .track { flex: 1; height: 4px; border-radius: 4px; background: #283022; }
+  .unlock-line .track span { display: block; width: 66%; height: 100%; border-radius: 4px; background: var(--accent); }
+  .unlock-line .txt { color: #8a957f; font-size: 7px; font-weight: 650; white-space: nowrap; }
+
+  .sum-note { margin: 9px 2px 0; color: #6f7a65; font-size: 7.5px; line-height: 1.5; }
+
+  .momentum-screen .sticky-cta .btn { min-height: 47px; border-radius: 14px; }
+  .momentum-screen .sticky-cta .btn.primary { background: var(--accent); color: #101408; }
+  .momentum-screen .sticky-cta .under { margin-top: 7px; text-align: center; color: #747f6a; font-size: 7.5px; font-weight: 600; }
+
+  .toast {
+    position: absolute; left: 50%; bottom: 84px; z-index: 60;
+    padding: 7px 11px;
+    border: 1px solid rgba(190,242,100,.25);
+    border-radius: 8px;
+    background: #1b2016;
+    color: var(--ink);
+    font-size: 8.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    opacity: 0;
+    transform: translate(-50%, 7px);
+    transition: opacity .18s ease, transform .18s ease;
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+<div class="page">
+  <a class="back-link" href="index.html">&larr; All concepts</a>
+
+  <header class="page-head">
+    <div class="eyebrow">Concept 03 &middot; Momentum</div>
+    <h1>See the curve<br>while you train.</h1>
+    <p>
+      The trajectory direction. A live timeline shows what you have already banked, what is happening now, and where the
+      next load unlock sits. Adjustments appear inline the moment a set lands differently than planned. Lime-on-black,
+      built for people who care about the trend as much as the set.
+    </p>
+    <div class="tags">
+      <span class="tag">Session timeline</span>
+      <span class="tag">Live e1RM trend</span>
+      <span class="tag">Inline adaptation</span>
+      <span class="tag">Next-load forecast</span>
+      <span class="tag">Lime / black</span>
+    </div>
+  </header>
+
+  <div class="phones">
+
+    <!-- ============ PHONE 1 — LIVE TIMELINE ============ -->
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="phone-notch"></div>
+        <div class="phone-inner momentum-screen">
+          <div class="status"><span>9:41</span><span class="sicons">▮▮▮ ◔ <span class="battery"></span></span></div>
+
+          <div class="appbar">
+            <button class="iconbtn" aria-label="Back">&lsaquo;</button>
+            <div class="title">
+              <h2>Full Body B</h2>
+              <div class="sub">WEEK 2 &middot; 28:14 ELAPSED</div>
+            </div>
+            <button class="iconbtn" aria-label="More">&hellip;</button>
+          </div>
+
+          <div class="restbar">
+            <span class="rest-label">Rest</span>
+            <span class="time num" data-rest>1:24</span>
+            <div class="mini-progress" style="flex:1"><span style="width:42%"></span></div>
+            <div class="rest-actions"><span>+30s</span><span>Skip</span></div>
+          </div>
+
+          <div class="scroll">
+            <div class="mo-hero">
+              <div class="mh-top"><span class="live-dot"></span> Momentum <span class="chip">ON TRACK</span></div>
+              <div class="mh-main"><b>+4.2%</b><span>estimated 1RM &middot; last 4 weeks</span></div>
+              <div class="mh-sub">Bench press &middot; 30 kg &rarr; 33.6 kg estimated</div>
+              <svg class="spark" viewBox="0 0 300 38" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#bef264" stop-opacity=".22"/>
+                    <stop offset="100%" stop-color="#bef264" stop-opacity="0"/>
+                  </linearGradient>
+                </defs>
+                <path d="M0 30 L42 26 L84 28 L126 19 L168 21 L210 12 L252 14 L300 5 L300 38 L0 38 Z" fill="url(#sparkFill)"/>
+                <path d="M0 30 L42 26 L84 28 L126 19 L168 21 L210 12 L252 14 L300 5" fill="none" stroke="#bef264" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="300" cy="5" r="3" fill="#bef264"/>
+              </svg>
+              <div class="mh-foot">
+                <span>Next unlock</span><b>34 kg</b>
+                <span class="unlock">at 12 reps &middot; 2 sessions <span>&rarr;</span></span>
+              </div>
+            </div>
+
+            <div class="mo-section">
+              <span class="ms-title">Bench Press</span>
+              <span class="ms-meta">3 sets &middot; 6&ndash;10 &middot; RIR 2</span>
+              <span class="chip accent">SET 3</span>
+            </div>
+
+            <div class="timeline">
+              <!-- set 1 -->
+              <div class="tl-item done">
+                <div class="tl-rail"><span class="tl-node">&#10003;</span><span class="tl-line"></span></div>
+                <div class="tl-body">
+                  <div class="tl-set">
+                    <div class="ts-row">
+                      <span class="ts-title">SET 1</span>
+                      <span class="ts-check">&#10003;</span>
+                      <span class="ts-load num">30 <span>kg &times;</span> 10</span>
+                      <i class="rir-dot rir-2">2</i>
+                    </div>
+                    <div class="ts-meta"><span class="lime">On target</span><span>&middot; target 30 &times; 10 @ 2</span><span class="ts-time">09:42</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- set 2 -->
+              <div class="tl-item done">
+                <div class="tl-rail"><span class="tl-node">&#10003;</span><span class="tl-line"></span></div>
+                <div class="tl-body">
+                  <div class="tl-set">
+                    <div class="ts-row">
+                      <span class="ts-title">SET 2</span>
+                      <span class="ts-check">&#10003;</span>
+                      <span class="ts-load num">30 <span>kg &times;</span> 10</span>
+                      <i class="rir-dot rir-1">1</i>
+                    </div>
+                    <div class="ts-meta"><span class="amber">1 RIR &middot; harder than target</span><span class="ts-time">09:47</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- inline adaptation -->
+              <div class="tl-adapt">
+                <span class="wa">&#10022;</span>
+                <div class="ta-copy">
+                  <b>SET 3 AUTO-TRIMMED</b>
+                  <span>30 &times; 10 &rarr; 30 &times; 9. Same load, one fewer rep.</span>
+                </div>
+                <button data-tune>TUNE</button>
+              </div>
+
+              <!-- set 3 active -->
+              <div class="tl-item active">
+                <div class="tl-rail"><span class="tl-node"></span><span class="tl-line"></span></div>
+                <div class="tl-body">
+                  <div class="tl-set">
+                    <div class="ts-row">
+                      <span class="ts-title">SET 3 &middot; NOW</span>
+                      <span class="ts-load num">30 <span>kg &times;</span> 9</span>
+                      <i class="rir-dot rir-2">2</i>
+                    </div>
+                    <div class="ts-meta"><span class="lime">Auto-adjusted</span><span>&middot; was 30 &times; 10</span><span class="ts-time">NEXT</span></div>
+                    <div class="tl-active-log">
+                      <div class="mo-field"><label>KG</label><b>30</b></div>
+                      <div class="x">&times;</div>
+                      <div class="mo-field"><label>REPS</label><b>9</b></div>
+                      <button class="log-btn" data-log>✓</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- squat upcoming -->
+              <div class="tl-item upcoming">
+                <div class="tl-rail"><span class="tl-node"></span></div>
+                <div class="tl-body">
+                  <div class="mo-section" style="margin:7px 0 7px">
+                    <span class="ms-title">Barbell Squat</span>
+                    <span class="ms-meta">3 sets &middot; 6&ndash;10 &middot; RIR 2</span>
+                    <span class="chip">40 &times; 9</span>
+                  </div>
+                  <div class="tl-set">
+                    <div class="ts-row">
+                      <span class="ts-title">UP NEXT</span>
+                      <span class="ts-load num" style="color:#9aa591">40 <span>kg &times;</span> 9</span>
+                      <i class="rir-dot rir-2" style="opacity:.55">2</i>
+                    </div>
+                    <div class="ts-meta"><span>Last week 40 &times; 8 @ 2</span><span class="ts-time">~10 MIN</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sticky-cta">
+            <button class="btn primary wide" data-finish>Finish workout &middot; 3 of 15 sets</button>
+          </div>
+
+          <div class="toast" data-toast>Set 3 logged &middot; squat is up</div>
+          <div class="home-bar"></div>
+        </div>
+      </div>
+      <div class="phone-caption">
+        <span class="cap-num">01</span>
+        <span><b style="color:#e4e4e7">The session as a timeline.</b> Completed sets, the live one, the adaptation, and what comes next share one thread. The trend card stays pinned in view while you log.</span>
+      </div>
+    </div>
+
+    <!-- ============ PHONE 2 — LIVE ADJUSTMENT ============ -->
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="phone-notch"></div>
+        <div class="phone-inner momentum-screen">
+          <div class="status"><span>9:41</span><span class="sicons">▮▮▮ ◔ <span class="battery"></span></span></div>
+
+          <div class="mo-dim">
+            <div class="d-title">Full Body B</div>
+            <div class="d-sub">WEEK 2 &middot; 28:14 ELAPSED</div>
+            <div class="d-hero"></div>
+            <div class="d-row"><span></span><span></span><span></span></div>
+          </div>
+
+          <div class="mo-sheet">
+            <div class="mo-grab"></div>
+            <div class="mo-sheet-body">
+              <div class="mo-kicker"><span class="pulse"></span> Live adjustment</div>
+              <h3 class="mo-title">Set 2 was harder<br>than prescribed.</h3>
+              <p class="mo-sub">You logged <b style="color:#fbbf24">1 RIR</b> instead of the target 2 at 30 kg. Set 3 has one decision to make: trim the reps or cut the load.</p>
+
+              <div class="mo-compare">
+                <div class="bar-col">
+                  <div class="bar-label"><span>PLANNED</span><span>SET 3</span></div>
+                  <div class="bar-track"><div class="bar-fill" style="width:100%"></div></div>
+                  <div class="bar-val num">10 <small>reps @ 2</small></div>
+                </div>
+                <div class="cmp-arrow">&rarr;</div>
+                <div class="bar-col">
+                  <div class="bar-label"><span style="color:var(--accent-ink)">ADJUSTED</span><span style="color:var(--accent-ink)">SET 3</span></div>
+                  <div class="bar-track"><div class="bar-fill now" style="width:90%"></div></div>
+                  <div class="bar-val num">9 <small>reps @ 2</small></div>
+                </div>
+              </div>
+
+              <div class="mo-options">
+                <div class="opt sel" data-opt="trim">
+                  <span class="radio"></span>
+                  <div><b>Trim one rep &middot; keep 30 kg</b><span>Matches local fatigue; keeps the same training stimulus. Recommended.</span></div>
+                  <span class="tag">BEST</span>
+                </div>
+                <div class="opt dim" data-opt="load">
+                  <span class="radio"></span>
+                  <div><b>Drop to 25 kg &middot; keep 10 reps</b><span>A 17% load cut overshoots the actual fatigue signal.</span></div>
+                </div>
+                <div class="opt dim" data-opt="keep">
+                  <span class="radio"></span>
+                  <div><b>Keep 30 &times; 10 as written</b><span>Log what happens; the engine learns either way.</span></div>
+                </div>
+              </div>
+
+              <div class="mo-session-note"><span>This change applies to set 3 only</span><span class="nline"></span><span>Next week recalculates</span></div>
+            </div>
+
+            <div class="mo-sheet-foot">
+              <button class="btn primary wide" data-apply>Use 30 &times; 9 for set 3</button>
+              <div class="under">Auto-adjust stays on for the rest of this workout</div>
+            </div>
+          </div>
+
+          <div class="home-bar"></div>
+        </div>
+      </div>
+      <div class="phone-caption">
+        <span class="cap-num">02</span>
+        <span><b style="color:#e4e4e7">The adjustment, in context.</b> Two honest options and the consequence of each. The recommendation shows the smallest effective change, not the biggest defensible one.</span>
+      </div>
+    </div>
+
+    <!-- ============ PHONE 3 — SESSION SUMMARY ============ -->
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="phone-notch"></div>
+        <div class="phone-inner momentum-screen">
+          <div class="status"><span>9:41</span><span class="sicons">▮▮▮ ◔ <span class="battery"></span></span></div>
+
+          <div class="appbar">
+            <button class="iconbtn" aria-label="Close">&times;</button>
+            <div class="title">
+              <h2>Bench complete</h2>
+              <div class="sub">WEEK 2 &middot; 3 SETS LOGGED</div>
+            </div>
+            <button class="iconbtn" aria-label="Share">&#8599;</button>
+          </div>
+
+          <div class="scroll">
+            <div class="sum-hero">
+              <div class="sh-top"><span class="sh-badge">NEW PR</span><span>REP PR &middot; BENCH PRESS</span></div>
+              <div class="sh-main num">30 <span>kg</span> &times; 10 <span>@ 2</span></div>
+              <div class="sh-sub">+1 rep vs last week &middot; estimated 1RM 33.6 kg (+4.2%)</div>
+              <div class="sum-stats">
+                <div class="stat"><b>3</b><span>sets</span></div>
+                <div class="stat"><b>29</b><span>reps</span></div>
+                <div class="stat"><b>870<small> kg</small></b><span>volume</span></div>
+              </div>
+            </div>
+
+            <div class="proj-card">
+              <div class="pc-top">Rep progression &middot; bench <span class="chip">Auto target</span></div>
+              <svg class="proj-chart" viewBox="0 0 300 86" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="projFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#bef264" stop-opacity=".20"/>
+                    <stop offset="100%" stop-color="#bef264" stop-opacity="0"/>
+                  </linearGradient>
+                </defs>
+                <line x1="0" y1="20" x2="300" y2="20" stroke="#242a1f" stroke-width="1"/>
+                <line x1="0" y1="48" x2="300" y2="48" stroke="#242a1f" stroke-width="1"/>
+                <line x1="0" y1="76" x2="300" y2="76" stroke="#242a1f" stroke-width="1"/>
+                <path d="M30 68 L110 50 L190 34 L270 18 L270 86 L30 86 Z" fill="url(#projFill)"/>
+                <path d="M30 68 L110 50" fill="none" stroke="#bef264" stroke-width="2.5" stroke-linecap="round"/>
+                <path d="M110 50 L190 34 L270 18" fill="none" stroke="#bef264" stroke-width="2" stroke-dasharray="4 4" stroke-linecap="round"/>
+                <circle cx="30" cy="68" r="3" fill="#5d6952"/>
+                <circle cx="110" cy="50" r="4.5" fill="#bef264"/>
+                <circle cx="190" cy="34" r="3" fill="#11140f" stroke="#bef264" stroke-width="2"/>
+                <circle cx="270" cy="18" r="3" fill="#11140f" stroke="#bef264" stroke-width="2"/>
+                <text x="30" y="82" fill="#6f7a65" font-size="7" text-anchor="middle" font-family="Inter, sans-serif">W1 &middot; 9</text>
+                <text x="110" y="82" fill="#bef264" font-size="7" text-anchor="middle" font-weight="700" font-family="Inter, sans-serif">W2 &middot; 10</text>
+                <text x="190" y="82" fill="#8a957f" font-size="7" text-anchor="middle" font-family="Inter, sans-serif">W3 &middot; 11</text>
+                <text x="270" y="82" fill="#8a957f" font-size="7" text-anchor="middle" font-family="Inter, sans-serif">W4 &middot; 12</text>
+              </svg>
+              <div class="proj-labels"><span>LOAD 30 KG</span><span class="today">TODAY</span><span>LOAD 34 KG</span></div>
+            </div>
+
+            <div class="next-card-mo">
+              <div class="nc-top"><span>&#10022;</span> NEXT BENCH TARGET &middot; AUTO</div>
+              <div class="nc-main num">30 <span>kg &times;</span> 11 <span>@ 2 RIR</span></div>
+              <div class="nc-foot"><span class="wand">&#10022;</span> You beat the expected max in all three sets. One more rep at the same load; 34 kg unlocks at 12.</div>
+              <div class="unlock-line"><div class="track"><span></span></div><div class="txt">2 / 3 sessions to 34 kg</div></div>
+            </div>
+
+            <div class="sum-note">If any set comes in below target next week, the engine holds at 30 kg and keeps the rep target. Nothing compounds without evidence.</div>
+          </div>
+
+          <div class="sticky-cta">
+            <button class="btn primary wide" data-save>Save workout &middot; next: squat</button>
+            <div class="under">Auto target is pre-filled for next week</div>
+          </div>
+
+          <div class="home-bar"></div>
+        </div>
+      </div>
+      <div class="phone-caption">
+        <span class="cap-num">03</span>
+        <span><b style="color:#e4e4e7">Close the loop.</b> The summary turns three sets into a visible trajectory and writes next week&rsquo;s target before you leave the gym. The unlock distance is always explicit.</span>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="gallery-foot">
+    Concept 03 of 03 &middot; Overload autoprogression &middot; sample data: bench 30 kg &times; 9 @ 2 RIR last week &rarr; 30 kg &times; 10 @ 2 RIR today.
+  </div>
+</div>
+
+<script>
+  // Phone 1: log the active set; tune button jumps attention to the inline card.
+  (function () {
+    var screen = document.querySelectorAll('.momentum-screen')[0];
+    var log = screen.querySelector('[data-log]');
+    var item = screen.querySelector('.tl-item.active');
+    var toast = screen.querySelector('[data-toast]');
+    var t = null;
+
+    log.addEventListener('click', function () {
+      item.classList.remove('active');
+      item.classList.add('done');
+      item.querySelector('.tl-node').innerHTML = '&#10003;';
+      item.querySelector('.tl-set .ts-title').textContent = 'SET 3';
+      item.querySelector('.tl-set .ts-meta').innerHTML = '<span class="lime">Logged 30 \u00d7 9 @ 2</span><span class="ts-time">09:56</span>';
+      item.querySelector('.tl-active-log').outerHTML = '<div class="ts-meta" style="margin-top:6px"><span class="lime">Set complete</span><span>&middot; rest 2:00 started</span><span class="ts-time">NEXT: SQUAT</span></div>';
+      toast.classList.add('show');
+      clearTimeout(t);
+      t = setTimeout(function () { toast.classList.remove('show'); }, 2000);
+    });
+
+    screen.querySelector('[data-tune]').addEventListener('click', function () {
+      screen.querySelector('.tl-adapt').style.borderColor = 'rgba(190,242,100,.55)';
+      screen.querySelector('.tl-adapt b').textContent = 'SET 3 AUTO-TRIMMED \u00b7 TAP TO UNDO';
+    });
+
+    screen.querySelector('[data-finish]').addEventListener('click', function () {
+      var b = screen.querySelector('[data-finish]');
+      b.textContent = 'Finish workout \u00b7 4 of 15 sets';
+    });
+  })();
+
+  // Phone 2: select an option, then apply.
+  (function () {
+    var screen = document.querySelectorAll('.momentum-screen')[1];
+    var opts = screen.querySelectorAll('.opt');
+    var apply = screen.querySelector('[data-apply]');
+
+    opts.forEach(function (opt) {
+      opt.addEventListener('click', function () {
+        opts.forEach(function (o) { o.classList.remove('sel'); });
+        opt.classList.add('sel');
+        var kind = opt.getAttribute('data-opt');
+        if (kind === 'trim') apply.textContent = 'Use 30 \u00d7 9 for set 3';
+        if (kind === 'load') apply.textContent = 'Use 25 kg \u00d7 10 for set 3';
+        if (kind === 'keep') apply.textContent = 'Keep 30 \u00d7 10 for set 3';
+      });
+    });
+
+    apply.addEventListener('click', function () {
+      apply.textContent = '\u2713 Set 3 updated \u00b7 back to timeline';
+      apply.style.background = '#2f3a24';
+      apply.style.color = '#d9f99d';
+    });
+  })();
+
+  // Phone 3: save.
+  (function () {
+    var screen = document.querySelectorAll('.momentum-screen')[2];
+    var save = screen.querySelector('[data-save]');
+    save.addEventListener('click', function () {
+      save.textContent = '\u2713 Workout saved \u00b7 next target written';
+      save.style.background = '#2f3a24';
+      save.style.color = '#d9f99d';
+    });
+  })();
+</script>
+</body>
+</html>

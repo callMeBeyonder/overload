@@ -1,0 +1,226 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/phosphor_icons.dart';
+
+import '../core/haptics.dart';
+import '../state/providers.dart';
+import 'history_screen.dart';
+import 'widgets/app_sheet.dart';
+import 'progress_screen.dart';
+import 'routines_screen.dart';
+import 'settings_screen.dart';
+import 'today_screen.dart';
+
+class HomeShell extends ConsumerStatefulWidget {
+  const HomeShell({super.key});
+
+  @override
+  ConsumerState<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends ConsumerState<HomeShell> {
+  int _index = 0;
+
+  /// Tabs are built the first time they are opened. IndexedStack keeps every
+  /// child alive, so building all five up front made History, Progress and
+  /// Settings run their database queries before the app had even shown Today.
+  final Set<int> _visited = {0};
+
+  /// One controller per tab so a second tap on the current tab can scroll it
+  /// back to the top.
+  late final List<ScrollController> _tabControllers =
+      List<ScrollController>.generate(5, (_) => ScrollController());
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _showChangelog();
+      _prewarmTabs();
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final controller in _tabControllers) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _showChangelog() async {
+    final repository = ref.read(repositoryProvider);
+    final changes = await repository.getUnseenChangelog();
+    if (!mounted || changes.isEmpty) return;
+    Haptics.light();
+    await Navigator.of(context).push<void>(
+      Builder(
+        builder: (sheetContext) {
+          final theme = Theme.of(sheetContext);
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              2,
+              20,
+              24 + MediaQuery.viewPaddingOf(sheetContext).bottom,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "What's new",
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                for (final change in changes)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('•  '),
+                        Expanded(child: Text(change)),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                    child: const Text('Got it'),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ).asAppSheetRoute<void>(),
+    );
+    await repository.markChangelogSeen();
+  }
+
+  void _select(int index) {
+    if (index == _index) {
+      final controller = _tabControllers[index];
+      if (controller.hasClients && controller.offset > 0) {
+        Haptics.tap();
+        controller.animateTo(
+          0,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOutCubic,
+        );
+      }
+      return;
+    }
+    Haptics.tap();
+    setState(() {
+      _visited.add(index);
+      _index = index;
+    });
+  }
+
+  /// Builds offstage tabs one per frame, shortly after startup, so the
+  /// first visit to a tab finds its widgets (and provider loads) already
+  /// done instead of paying the whole build cost inside the tap frame.
+  /// Spreading it across frames keeps the warm-up itself jank-free.
+  void _prewarmTabs() {
+    var next = 1;
+    void step() {
+      if (!mounted || next >= 5) return;
+      setState(() => _visited.add(next));
+      next++;
+      Future<void>.delayed(const Duration(milliseconds: 150), () {
+        if (!mounted) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) => step());
+      });
+    }
+
+    Future<void>.delayed(const Duration(milliseconds: 500), () {
+      if (!mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) => step());
+    });
+  }
+
+  Widget _screenAt(int index) {
+    if (!_visited.contains(index)) return const SizedBox.shrink();
+    final screen = switch (index) {
+      0 => TodayScreen(onManageRoutines: () => _select(1)),
+      1 => const RoutinesScreen(),
+      2 => const ProgressScreen(),
+      3 => const HistoryScreen(),
+      _ => const SettingsScreen(),
+    };
+    return PrimaryScrollController(
+      controller: _tabControllers[index],
+      // Isolate each tab's layer so provider-driven rebuilds of a hidden
+      // tab never trigger repaints of the visible one.
+      child: RepaintBoundary(child: screen),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: theme.brightness == Brightness.dark
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        body: IndexedStack(
+          index: _index,
+          children: [for (var index = 0; index < 5; index++) _screenAt(index)],
+        ),
+        // Docked hairline bar: full width, 1px top border, and the scaffold
+        // reserves its height so content never slides underneath it.
+        bottomNavigationBar: Container(
+          decoration: BoxDecoration(
+            color: scheme.surface,
+            border: Border(
+              top: BorderSide(color: scheme.outlineVariant, width: 1),
+            ),
+          ),
+          child: SafeArea(
+            top: false,
+            child: NavigationBar(
+              selectedIndex: _index,
+              onDestinationSelected: _select,
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(PhosphorIconsRegular.calendarDots),
+                  selectedIcon: Icon(PhosphorIconsFill.calendarDots),
+                  label: 'Today',
+                ),
+                NavigationDestination(
+                  icon: Icon(PhosphorIconsRegular.barbell),
+                  selectedIcon: Icon(PhosphorIconsFill.barbell),
+                  label: 'Routines',
+                ),
+                NavigationDestination(
+                  icon: Icon(PhosphorIconsRegular.chartLineUp),
+                  selectedIcon: Icon(PhosphorIconsFill.chartLineUp),
+                  label: 'Progress',
+                ),
+                NavigationDestination(
+                  icon: Icon(PhosphorIconsRegular.clockCounterClockwise),
+                  selectedIcon: Icon(PhosphorIconsFill.clockCounterClockwise),
+                  label: 'History',
+                ),
+                NavigationDestination(
+                  icon: Icon(PhosphorIconsRegular.gear),
+                  selectedIcon: Icon(PhosphorIconsFill.gear),
+                  label: 'Settings',
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

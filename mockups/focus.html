@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overload — Focus concept</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  .calm-screen .appbar { padding: 5px 20px 8px; }
+  .calm-screen .appbar h2 { font-size: 15px; }
+  .calm-screen .appbar .sub { font-size: 9.5px; letter-spacing: 0.04em; }
+  .calm-screen .iconbtn { background: transparent; border: 1px solid var(--line); }
+
+  .calm-progress { display: flex; align-items: center; gap: 8px; padding: 2px 2px 12px; }
+  .calm-progress .cp-label { color: var(--muted); font-size: 8.5px; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; }
+  .calm-progress .mini-progress { flex: 1; height: 4px; background: #e8ddcd; }
+  .calm-progress .mini-progress > span { background: var(--accent); }
+  .calm-progress .cp-count { color: var(--ink); font-size: 9px; font-weight: 800; }
+
+  .calm-hero {
+    position: relative;
+    padding: 19px 18px 17px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 26px;
+    background:
+      radial-gradient(220px 150px at 88% -10%, rgba(194, 65, 12, 0.11), transparent 70%),
+      var(--surface);
+    box-shadow: 0 10px 26px rgba(60, 42, 24, 0.055);
+  }
+  .calm-hero .ch-top { display: flex; align-items: center; gap: 6px; }
+  .calm-hero .ch-label { color: var(--accent-ink); font-size: 8.5px; font-weight: 850; letter-spacing: 0.13em; }
+  .calm-hero .ch-week { margin-left: auto; color: var(--muted); font-size: 8.5px; font-weight: 700; }
+  .calm-hero .ch-main {
+    display: flex; align-items: baseline; gap: 7px;
+    margin-top: 11px;
+    font-size: 47px;
+    line-height: 1;
+    font-weight: 850;
+    letter-spacing: -0.06em;
+    font-variant-numeric: tabular-nums;
+  }
+  .calm-hero .ch-main .unit { color: var(--muted); font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
+  .calm-hero .ch-main .times { color: #b9ab97; font-size: 24px; font-weight: 500; letter-spacing: 0; }
+  .calm-hero .ch-main .rir-dot { width: 27px; height: 27px; font-size: 10px; margin-left: 3px; }
+  .calm-hero .ch-sub { display: flex; align-items: center; gap: 6px; margin-top: 9px; color: var(--muted); font-size: 9.5px; font-weight: 600; }
+  .calm-hero .ch-sub .good { color: var(--good); font-weight: 800; }
+  .calm-hero .why-link {
+    display: inline-flex; align-items: center; gap: 4px;
+    margin-top: 12px; padding: 0;
+    border: 0; background: transparent;
+    color: var(--accent-ink);
+    font: inherit; font-size: 9px; font-weight: 750;
+  }
+  .calm-hero .why-link .wand { font-size: 12px; }
+  .calm-hero .why-note {
+    display: none;
+    margin-top: 9px;
+    padding: 9px 10px;
+    border-radius: 10px;
+    background: var(--accent-soft);
+    color: #7c2d12;
+    font-size: 9px;
+    line-height: 1.5;
+  }
+  .calm-hero .why-note.open { display: block; }
+
+  .steppers {
+    margin-top: 12px;
+    padding: 3px 16px;
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    background: var(--surface);
+  }
+  .stepper-row { display: flex; align-items: center; gap: 10px; padding: 11px 0; }
+  .stepper-row + .stepper-row { border-top: 1px solid var(--line); }
+  .stepper-row .sr-label { flex: 0 0 62px; }
+  .stepper-row .sr-label b { display: block; font-size: 9px; font-weight: 850; letter-spacing: 0.11em; }
+  .stepper-row .sr-label span { display: block; margin-top: 2px; color: var(--muted); font-size: 8px; font-weight: 600; }
+  .stepper-row .sr-controls { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex: 1; }
+  .round-btn {
+    display: grid; place-items: center;
+    width: 39px; height: 39px;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--soft);
+    color: var(--ink);
+    font-size: 17px;
+    font-weight: 500;
+    box-shadow: 0 1px 0 rgba(255,255,255,.7) inset;
+  }
+  .sr-value { min-width: 78px; text-align: center; font-size: 30px; font-weight: 850; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
+  .sr-value small { margin-left: 2px; color: var(--muted); font-size: 10px; font-weight: 650; letter-spacing: 0; }
+
+  .plate-cue {
+    display: flex; align-items: center; gap: 6px;
+    margin-top: 8px; padding: 0 4px;
+    color: var(--muted); font-size: 8.5px; font-weight: 600;
+  }
+  .plate-cue b { color: var(--ink); font-weight: 750; }
+  .plate-cue .plate-glyph { font-size: 10px; color: var(--accent-ink); }
+
+  .effort-card { margin-top: 12px; padding: 14px 16px 13px; border: 1px solid var(--line); border-radius: 22px; background: var(--surface); }
+  .effort-card .ec-top { display: flex; align-items: baseline; justify-content: space-between; }
+  .effort-card .ec-label { font-size: 9px; font-weight: 850; letter-spacing: 0.11em; }
+  .effort-card .ec-hint { color: var(--muted); font-size: 8px; font-weight: 600; }
+  .rir-seg { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; margin-top: 10px; }
+  .rir-seg button {
+    position: relative;
+    display: flex; flex-direction: column; align-items: center; gap: 5px;
+    padding: 8px 0 7px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+  .rir-seg button .dot { width: 4px; height: 4px; border-radius: 50%; }
+  .rir-seg button[data-rir="0"] .dot { background: #ef4444; }
+  .rir-seg button[data-rir="1"] .dot { background: #fb923c; }
+  .rir-seg button[data-rir="2"] .dot { background: #eab308; }
+  .rir-seg button[data-rir="3"] .dot { background: #84cc16; }
+  .rir-seg button[data-rir="4"] .dot { background: #38bdf8; }
+  .rir-seg button[data-rir="5"] .dot { background: #818cf8; }
+  .rir-seg button[data-rir="6"] .dot { background: #a78bfa; }
+  .rir-seg button.sel { border-color: var(--ink); background: var(--ink); color: var(--screen-bg); box-shadow: 0 4px 10px rgba(28,25,23,.16); }
+  .effort-card .ec-note { margin-top: 9px; color: var(--muted); font-size: 8.5px; line-height: 1.45; }
+  .effort-card .ec-note b { color: var(--ink); }
+
+  .calm-screen .sticky-cta { padding: 8px 20px 12px; background: linear-gradient(to top, var(--screen-bg) 70%, transparent); }
+  .calm-screen .sticky-cta .btn { min-height: 51px; border-radius: 17px; font-size: 14.5px; }
+  .calm-screen .sticky-cta .under { margin-top: 8px; text-align: center; color: var(--muted); font-size: 8.5px; font-weight: 600; }
+
+  /* rest screen */
+  .rest-screen .scroll { display: flex; flex-direction: column; }
+  .rest-top { text-align: center; padding: 10px 0 0; }
+  .rest-kicker { color: var(--muted); font-size: 8.5px; font-weight: 800; letter-spacing: 0.15em; text-transform: uppercase; }
+  .rest-title { margin: 7px 0 0; font-size: 23px; letter-spacing: -0.04em; }
+  .rest-sub { margin-top: 4px; color: var(--muted); font-size: 9.5px; font-weight: 600; }
+
+  .ring-wrap { position: relative; align-self: center; width: 224px; height: 224px; margin: 18px 0 6px; }
+  .ring-wrap svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring-track { fill: none; stroke: #e8ddcd; stroke-width: 9; }
+  .ring-value { fill: none; stroke: var(--accent); stroke-width: 9; stroke-linecap: round; transition: stroke-dashoffset .9s linear; }
+  .ring-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .ring-center .rtime { font-size: 47px; line-height: 1; font-weight: 850; letter-spacing: -0.055em; font-variant-numeric: tabular-nums; }
+  .ring-center .rlabel { margin-top: 7px; color: var(--muted); font-size: 8px; font-weight: 800; letter-spacing: 0.13em; }
+  .ring-center .rround { display: flex; gap: 3px; margin-top: 9px; }
+  .ring-center .rround span { width: 4px; height: 4px; border-radius: 50%; background: #d8cbb8; }
+  .ring-center .rround span.on { background: var(--accent); }
+
+  .rest-actions { display: flex; justify-content: center; gap: 8px; margin-top: 4px; }
+  .pill-btn { padding: 9px 15px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: 10px; font-weight: 750; }
+  .pill-btn.solid { border-color: transparent; background: var(--ink); color: var(--screen-bg); }
+
+  .next-card { margin-top: 16px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); }
+  .next-card .nc-top { display: flex; align-items: center; gap: 7px; }
+  .next-card .nc-label { color: var(--accent-ink); font-size: 8px; font-weight: 850; letter-spacing: 0.12em; }
+  .next-card .nc-auto { margin-left: auto; color: var(--muted); font-size: 8px; font-weight: 650; }
+  .next-card .nc-main { display: flex; align-items: baseline; gap: 6px; margin-top: 7px; font-size: 24px; font-weight: 850; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+  .next-card .nc-main span { color: var(--muted); font-size: 10px; font-weight: 650; letter-spacing: 0; }
+  .next-card .nc-foot { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--muted); font-size: 8.5px; font-weight: 600; }
+  .next-card .nc-foot .dotline { flex: 1; border-top: 1px dashed var(--line); }
+
+  .rest-logged { display: flex; align-items: center; gap: 7px; margin-top: 12px; padding: 9px 11px; border-radius: 12px; background: var(--good-soft); color: #3f6212; font-size: 8.5px; font-weight: 650; }
+  .rest-logged .tick { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--good); color: #fff; font-size: 8px; font-weight: 900; }
+
+  /* adjust screen */
+  .adjust-screen .scroll { padding-top: 2px; }
+  .adjust-banner {
+    display: flex; align-items: flex-start; gap: 9px;
+    padding: 11px 12px;
+    border: 1px solid #ecd9a6;
+    border-radius: 14px;
+    background: #fbf3db;
+  }
+  .adjust-banner .ab-badge { display: grid; place-items: center; flex: 0 0 19px; height: 19px; border-radius: 50%; background: #eab308; color: #422006; font-size: 10px; font-weight: 900; }
+  .adjust-banner p { margin: 0; color: #713f12; font-size: 9px; line-height: 1.5; }
+  .adjust-banner b { font-weight: 800; }
+
+  .adjust-title { margin: 16px 2px 3px; font-size: 25px; letter-spacing: -0.045em; }
+  .adjust-sub { margin: 0 2px; color: var(--muted); font-size: 9.5px; line-height: 1.55; }
+
+  .compare { display: grid; grid-template-columns: 1fr 26px 1fr; align-items: center; gap: 6px; margin-top: 14px; }
+  .compare .cbox { padding: 13px 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+  .compare .cbox.now { border-color: var(--accent); background: var(--accent-soft); }
+  .compare .c-label { color: var(--muted); font-size: 7.5px; font-weight: 850; letter-spacing: 0.1em; }
+  .compare .c-val { margin-top: 5px; font-size: 23px; font-weight: 850; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+  .compare .c-val span { color: var(--muted); font-size: 9px; font-weight: 650; letter-spacing: 0; }
+  .compare .c-note { margin-top: 3px; color: var(--muted); font-size: 8px; font-weight: 600; }
+  .compare .arrow { text-align: center; color: var(--muted); font-size: 14px; }
+
+  .why-card { margin-top: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); }
+  .why-card .wc-title { display: flex; align-items: center; gap: 6px; font-size: 9px; font-weight: 850; letter-spacing: 0.08em; }
+  .why-card .wc-title .wand { color: var(--accent); font-size: 13px; }
+  .why-card ol { margin: 9px 0 0; padding-left: 15px; color: var(--muted); font-size: 9px; line-height: 1.65; }
+  .why-card ol b { color: var(--ink); font-weight: 750; }
+  .why-card .keep-load { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); color: var(--muted); font-size: 8.5px; line-height: 1.55; }
+  .why-card .keep-load b { color: var(--ink); }
+
+  .adjust-actions { margin-top: 14px; display: grid; gap: 8px; }
+  .adjust-actions .btn { min-height: 47px; border-radius: 15px; }
+  .adjust-actions .btn.primary { background: var(--ink); color: var(--screen-bg); }
+  .adjust-actions .btn.ghost { border-color: var(--line); }
+  .adjust-foot { margin-top: 9px; text-align: center; color: var(--muted); font-size: 8px; line-height: 1.5; }
+
+  .calm-screen .status { color: var(--ink); }
+</style>
+</head>
+<body>
+<div class="page">
+  <a class="back-link" href="index.html">&larr; All concepts</a>
+
+  <header class="page-head">
+    <div class="eyebrow">Concept 02 &middot; Focus</div>
+    <h1>One set.<br>Nothing else.</h1>
+    <p>
+      The calm direction. The workout becomes a sequence of single decisions: here is the target, here is what you did
+      last week, log the set, rest, repeat. Warm paper tones, generous type and no table to decode. Best for logging
+      one-handed between sets without thinking about the whole session.
+    </p>
+    <div class="tags">
+      <span class="tag">One set at a time</span>
+      <span class="tag">Big targets</span>
+      <span class="tag">Steppers</span>
+      <span class="tag">RIR segmented</span>
+      <span class="tag">Rest screen</span>
+      <span class="tag">Warm light</span>
+    </div>
+  </header>
+
+  <div class="phones">
+
+    <!-- ============ PHONE 1 — LOG ONE SET ============ -->
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="phone-notch"></div>
+        <div class="phone-inner focus-screen calm-screen">
+          <div class="status"><span>9:41</span><span class="sicons">▮▮▮ ◔ <span class="battery"></span></span></div>
+
+          <div class="appbar">
+            <button class="iconbtn" aria-label="Close">&times;</button>
+            <div class="title" style="text-align:center">
+              <h2>Bench Press</h2>
+              <div class="sub">SET 2 OF 3 &middot; FULL BODY B</div>
+            </div>
+            <button class="iconbtn" aria-label="Menu">&hellip;</button>
+          </div>
+
+          <div class="scroll">
+            <div class="calm-progress">
+              <span class="cp-label">Session</span>
+              <div class="mini-progress"><span style="width:20%"></span></div>
+              <span class="cp-count">3 / 15</span>
+            </div>
+
+            <div class="calm-hero">
+              <div class="ch-top">
+                <span class="ch-label">TODAY&rsquo;S TARGET</span>
+                <span class="ch-week">Week 2 &middot; RIR 2</span>
+              </div>
+              <div class="ch-main num">
+                <span data-hero-weight>30</span><span class="unit">kg</span>
+                <span class="times">&times;</span>
+                <span data-hero-reps>10</span>
+                <span class="rir-dot rir-2" data-hero-rir>2</span>
+              </div>
+              <div class="ch-sub">
+                <span>Last week 30 &times; 9 @ 2 RIR</span>
+                <span class="good">+1 rep</span>
+              </div>
+              <button class="why-link" data-why><span class="wand">&#10022;</span> Why this target?</button>
+              <div class="why-note" data-whynote>
+                You hit <b>11 reps of estimated max</b> last week (9 logged + 2 RIR) against an expected 10.
+                That earns one more rep at the same load. 30 &rarr; 34 kg would be a 13% jump, so load waits.
+              </div>
+            </div>
+
+            <div class="steppers">
+              <div class="stepper-row">
+                <div class="sr-label"><b>WEIGHT</b><span>plates only</span></div>
+                <div class="sr-controls">
+                  <button class="round-btn" data-step="weight" data-dir="-1" aria-label="Decrease weight">&minus;</button>
+                  <div class="sr-value num" data-weight>30<small>kg</small></div>
+                  <button class="round-btn" data-step="weight" data-dir="1" aria-label="Increase weight">+</button>
+                </div>
+              </div>
+              <div class="stepper-row">
+                <div class="sr-label"><b>REPS</b><span>target 6&ndash;10</span></div>
+                <div class="sr-controls">
+                  <button class="round-btn" data-step="reps" data-dir="-1" aria-label="Decrease reps">&minus;</button>
+                  <div class="sr-value num" data-reps>10</div>
+                  <button class="round-btn" data-step="reps" data-dir="1" aria-label="Increase reps">+</button>
+                </div>
+              </div>
+            </div>
+            <div class="plate-cue"><span class="plate-glyph">&#9646;&#9646;</span> Per side: <b>10 + 5 kg</b> &middot; barbell weight is plates only</div>
+
+            <div class="effort-card">
+              <div class="ec-top">
+                <span class="ec-label">REPS IN RESERVE</span>
+                <span class="ec-hint">How many were left?</span>
+              </div>
+              <div class="rir-seg" data-rirseg>
+                <button data-rir="0">0<span class="dot"></span></button>
+                <button data-rir="1">1<span class="dot"></span></button>
+                <button data-rir="2" class="sel">2<span class="dot"></span></button>
+                <button data-rir="3">3<span class="dot"></span></button>
+                <button data-rir="4">4<span class="dot"></span></button>
+                <button data-rir="5">5<span class="dot"></span></button>
+                <button data-rir="6">6<span class="dot"></span></button>
+              </div>
+              <div class="ec-note" data-rirnote><b>2 in reserve</b> &mdash; right on target. Tap a lower number if the set felt harder than planned.</div>
+            </div>
+          </div>
+
+          <div class="sticky-cta">
+            <button class="btn primary wide" data-log>Log set &middot; rest 2:00</button>
+            <div class="under">Auto-advance is on &middot; next set loads itself</div>
+          </div>
+
+          <div class="home-bar"></div>
+        </div>
+      </div>
+      <div class="phone-caption">
+        <span class="cap-num">01</span>
+        <span><b style="color:#e4e4e7">The single decision.</b> Target, steppers, effort. Nothing competes with the set in front of you; the rest of the workout is one thumb-reach away.</span>
+      </div>
+    </div>
+
+    <!-- ============ PHONE 2 — REST ============ -->
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="phone-notch"></div>
+        <div class="phone-inner focus-screen calm-screen rest-screen">
+          <div class="status"><span>9:41</span><span class="sicons">▮▮▮ ◔ <span class="battery"></span></span></div>
+
+          <div class="appbar">
+            <button class="iconbtn" aria-label="Minimize">&lsaquo;</button>
+            <div class="title" style="text-align:center">
+              <h2>Resting</h2>
+              <div class="sub">BENCH PRESS &middot; SET 2 LOGGED</div>
+            </div>
+            <button class="iconbtn" aria-label="Menu">&hellip;</button>
+          </div>
+
+          <div class="scroll">
+            <div class="rest-top">
+              <div class="rest-kicker">Set 2 of 3 complete</div>
+              <h3 class="rest-title">Breathe. Set 3 is ready.</h3>
+              <div class="rest-sub">Auto-advance in 0:32</div>
+            </div>
+
+            <div class="ring-wrap">
+              <svg viewBox="0 0 224 224" aria-hidden="true">
+                <circle class="ring-track" cx="112" cy="112" r="99"></circle>
+                <circle class="ring-value" data-ring cx="112" cy="112" r="99"
+                        stroke-dasharray="622" stroke-dashoffset="186"></circle>
+              </svg>
+              <div class="ring-center">
+                <div class="rtime num" data-rtime>1:28</div>
+                <div class="rlabel">REST</div>
+                <div class="rround"><span class="on"></span><span class="on"></span><span></span></div>
+              </div>
+            </div>
+
+            <div class="rest-actions">
+              <button class="pill-btn" data-addtime>+ 30 sec</button>
+              <button class="pill-btn solid" data-skip>Skip rest</button>
+            </div>
+
+            <div class="next-card">
+              <div class="nc-top">
+                <span class="nc-label">UP NEXT &middot; SET 3</span>
+                <span class="nc-auto">Auto target</span>
+              </div>
+              <div class="nc-main num">30 <span>kg</span> &times; 10 <span>@ 2 RIR</span></div>
+              <div class="nc-foot"><span>Same load, same reps</span><span class="dotline"></span><span>2:00 rest</span></div>
+            </div>
+
+            <div class="rest-logged"><span class="tick">&#10003;</span> Set 2: 30 kg &times; 10 @ 2 RIR &middot; 1:12 under tension</div>
+          </div>
+
+          <div class="sticky-cta">
+            <button class="btn ink wide" data-skip>Start set 3 now</button>
+          </div>
+
+          <div class="home-bar"></div>
+        </div>
+      </div>
+      <div class="phone-caption">
+        <span class="cap-num">02</span>
+        <span><b style="color:#e4e4e7">Rest is a screen, not a banner.</b> The absolute timer stays honest even if the app closes. The next target is already loaded, so the only choice is rest or go.</span>
+      </div>
+    </div>
+
+    <!-- ============ PHONE 3 — LIVE ADJUSTMENT ============ -->
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="phone-notch"></div>
+        <div class="phone-inner focus-screen calm-screen adjust-screen">
+          <div class="status"><span>9:41</span><span class="sicons">▮▮▮ ◔ <span class="battery"></span></span></div>
+
+          <div class="appbar">
+            <button class="iconbtn" aria-label="Back">&lsaquo;</button>
+            <div class="title" style="text-align:center">
+              <h2>Set 3 is tuned</h2>
+              <div class="sub">BENCH PRESS &middot; AUTO-ADJUSTED</div>
+            </div>
+            <button class="iconbtn" aria-label="Menu">&hellip;</button>
+          </div>
+
+          <div class="scroll">
+            <div class="adjust-banner">
+              <span class="ab-badge">!</span>
+              <p><b>Set 2 came in at 1 RIR</b> instead of the target 2. One rep was trimmed from set 3 so the set lands where it should &mdash; without dropping the load.</p>
+            </div>
+
+            <h3 class="adjust-title">Same weight.<br>One fewer rep.</h3>
+            <p class="adjust-sub">A 5 kg drop would be a 17% cut. Trimming a single rep matches your actual fatigue much more closely.</p>
+
+            <div class="compare">
+              <div class="cbox">
+                <div class="c-label">PLANNED</div>
+                <div class="c-val num">30 <span>&times;</span> 10 <span>@2</span></div>
+                <div class="c-note">before set 2</div>
+              </div>
+              <div class="arrow">&rarr;</div>
+              <div class="cbox now">
+                <div class="c-label" style="color:var(--accent-ink)">SET 3 NOW</div>
+                <div class="c-val num">30 <span>&times;</span> 9 <span>@2</span></div>
+                <div class="c-note">after 1 RIR</div>
+              </div>
+            </div>
+
+            <div class="why-card">
+              <div class="wc-title"><span class="wand">&#10022;</span> WHY THIS, NOT LESS WEIGHT?</div>
+              <ol>
+                <li><b>Load is still productive.</b> 30 kg sits in your 6&ndash;10 rep range for this movement.</li>
+                <li><b>Fatigue is local, not global.</b> One fewer rep keeps the set at 2 RIR without changing the stimulus.</li>
+                <li><b>This is a one-set change.</b> Next week is recalculated from all three sets, not just set 2.</li>
+              </ol>
+              <div class="keep-load">Need the prescribed 10? <b>Keep 30 &times; 10</b> and log what actually happens &mdash; the engine learns either way.</div>
+            </div>
+
+            <div class="adjust-actions">
+              <button class="btn primary wide" data-accept>Use 30 &times; 9 for set 3</button>
+              <button class="btn ghost wide" data-override>Keep the original 30 &times; 10</button>
+            </div>
+            <div class="adjust-foot">Adjustments are always editable. Nothing is locked in until you log the set.</div>
+          </div>
+
+          <div class="home-bar"></div>
+        </div>
+      </div>
+      <div class="phone-caption">
+        <span class="cap-num">03</span>
+        <span><b style="color:#e4e4e7">Fatigue, handled quietly.</b> When a set comes in harder than target, Focus proposes the smallest honest change and explains why it did not touch the load. Accept or override in one tap.</span>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="gallery-foot">
+    Concept 02 of 03 &middot; Overload autoprogression &middot; sample data: bench 30 kg &times; 9 @ 2 RIR last week &rarr; 30 kg &times; 10 @ 2 RIR today.
+  </div>
+</div>
+
+<script>
+  // Phone 1: live target, RIR, why toggle.
+  (function () {
+    var screen = document.querySelectorAll('.calm-screen')[0];
+    var state = { weight: 30, reps: 10, rir: 2 };
+    var heroW = screen.querySelector('[data-hero-weight]');
+    var heroR = screen.querySelector('[data-hero-reps]');
+    var heroRir = screen.querySelector('[data-hero-rir]');
+    var wVal = screen.querySelector('[data-weight]');
+    var rVal = screen.querySelector('[data-reps]');
+    var note = screen.querySelector('[data-rirnote]');
+
+    function paint() {
+      heroW.textContent = state.weight;
+      heroR.textContent = state.reps;
+      heroRir.textContent = state.rir;
+      heroRir.className = 'rir-dot rir-' + state.rir;
+      wVal.innerHTML = state.weight + '<small>kg</small>';
+      rVal.textContent = state.reps;
+      screen.querySelector('[data-log]').textContent = 'Log set \u00b7 ' + state.weight + ' kg \u00d7 ' + state.reps + ' @ ' + state.rir;
+    }
+
+    screen.querySelectorAll('[data-step]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var key = btn.getAttribute('data-step');
+        var dir = Number(btn.getAttribute('data-dir'));
+        if (key === 'weight') state.weight = Math.max(0, state.weight + dir * 2);
+        else state.reps = Math.max(1, state.reps + dir);
+        paint();
+      });
+    });
+
+    screen.querySelectorAll('[data-rirseg] button').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        screen.querySelectorAll('[data-rirseg] button').forEach(function (b) { b.classList.remove('sel'); });
+        btn.classList.add('sel');
+        state.rir = Number(btn.getAttribute('data-rir'));
+        if (state.rir === 2) note.innerHTML = '<b>2 in reserve</b> \u2014 right on target. Tap a lower number if the set felt harder than planned.';
+        else if (state.rir < 2) note.innerHTML = '<b>' + state.rir + ' in reserve</b> \u2014 harder than target. The next set will trim a rep.';
+        else note.innerHTML = '<b>' + state.rir + ' in reserve</b> \u2014 easier than target. Overload may add a rep next set.';
+        paint();
+      });
+    });
+
+    screen.querySelector('[data-why]').addEventListener('click', function () {
+      screen.querySelector('[data-whynote]').classList.toggle('open');
+    });
+
+    var logged = false;
+    screen.querySelector('[data-log]').addEventListener('click', function () {
+      if (logged) return;
+      logged = true;
+      var btn = screen.querySelector('[data-log]');
+      btn.textContent = '\u2713 Set 2 logged \u00b7 rest started';
+      btn.style.background = 'var(--good)';
+      btn.style.color = '#fff';
+    });
+
+    paint();
+  })();
+
+  // Phone 2: real countdown with ring.
+  (function () {
+    var screen = document.querySelectorAll('.calm-screen')[1];
+    var timeEl = screen.querySelector('[data-rtime]');
+    var ring = screen.querySelector('[data-ring]');
+    var total = 120;
+    var left = 88;
+    var circumference = 622;
+    var auto = screen.querySelector('.rest-sub');
+
+    function paint() {
+      var m = Math.floor(left / 60);
+      var s = left % 60;
+      timeEl.textContent = m + ':' + (s < 10 ? '0' : '') + s;
+      var progress = 1 - left / total;
+      ring.style.strokeDashoffset = String(circumference * (1 - progress));
+      auto.textContent = 'Auto-advance in 0:' + (left > 32 ? '32' : String(left).padStart(2, '0'));
+    }
+
+    var timer = setInterval(function () {
+      if (left <= 0) { clearInterval(timer); auto.textContent = 'Rest complete \u00b7 set 3 ready'; return; }
+      left--;
+      paint();
+    }, 1000);
+
+    screen.querySelectorAll('[data-addtime]').forEach(function (b) {
+      b.addEventListener('click', function () { left += 30; paint(); });
+    });
+    screen.querySelectorAll('[data-skip]').forEach(function (b) {
+      b.addEventListener('click', function () { left = 0; paint(); auto.textContent = 'Rest skipped \u00b7 set 3 ready'; });
+    });
+
+    paint();
+  })();
+
+  // Phone 3: accept or override the adjustment.
+  (function () {
+    var screen = document.querySelectorAll('.calm-screen')[2];
+    var accept = screen.querySelector('[data-accept]');
+    var override = screen.querySelector('[data-override]');
+
+    accept.addEventListener('click', function () {
+      accept.textContent = '\u2713 30 \u00d7 9 locked in for set 3';
+      accept.style.background = 'var(--good)';
+      accept.style.color = '#fff';
+    });
+    override.addEventListener('click', function () {
+      override.textContent = '\u2713 Keeping 30 \u00d7 10 @ 2';
+      override.style.borderColor = 'var(--ink)';
+    });
+  })();
+</script>
+</body>
+</html>

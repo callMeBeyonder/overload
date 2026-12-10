@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Overload — UI Concepts</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter+Tight:wght@700;800&family=Inter:wght@400;500;600;700&display=swap');
+  *{box-sizing:border-box} body{margin:0;background:#EDEEE8;font-family:Inter,system-ui;color:#1A1917}
+  .page{max-width:1280px;margin:0 auto;padding:32px 24px 80px}
+  .kicker{font:700 12px Inter;letter-spacing:1.6px;color:#1F7A4D}
+  h1{font-family:"Inter Tight";font-size:44px;letter-spacing:-1.5px;margin:8px 0 8px}
+  .sub{color:#66635C;max-width:640px;line-height:1.5}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:28px;margin-top:28px}
+  .concept{background:#fff;border-radius:28px;padding:22px;border:1px solid #DFE3D2}
+  .concept h2{font-family:"Inter Tight";margin:4px 0 4px;font-size:22px;letter-spacing:-.5px}
+  .concept p{margin:0 0 16px;color:#66635C;font-size:13.5px;line-height:1.5}
+  .tag{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.8px;padding:6px 10px;border-radius:999px;background:#D9E8D2;color:#14532D}
+  .tag.dark{background:#1E3A2A;color:#7BD9A8}
+  .phones{display:flex;gap:16px;overflow:auto;padding-bottom:8px}
+  .phone{width:300px;flex:0 0 300px;height:660px;border-radius:44px;overflow:hidden;position:relative;border:10px solid #111;box-shadow:0 24px 60px rgba(0,0,0,.18);background:#F6F7F3}
+  .phone.dark{background:#0E100E;border-color:#000}
+  .phone.min{background:#fff}
+  .notch{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:110px;height:26px;background:#111;border-radius:999px;z-index:5}
+  .screen{height:100%;overflow:hidden;display:flex;flex-direction:column;padding:46px 16px 12px}
+  .small{font-size:11px;font-weight:800;letter-spacing:1px;color:#1F7A4D}
+  .dark .small{color:#57C785}
+  .title{font-family:"Inter Tight";font-weight:800;letter-spacing:-.8px;line-height:1}
+  .card{background:#fff;border-radius:22px;padding:16px;border:1px solid #E2E6D8;box-shadow:0 8px 24px rgba(0,0,0,.06)}
+  .dark .card{background:#191B19;border-color:#2A2A27;box-shadow:none;color:#F4F3EF}
+  .hero{background:linear-gradient(150deg,#0E2E1F 0%,#1F7A4D 65%,#2EA36A 100%);color:#fff;border-radius:22px;padding:18px;position:relative;overflow:hidden}
+  .hero:after{content:"";position:absolute;right:-40px;top:-40px;width:180px;height:180px;background:radial-gradient(circle,rgba(255,255,255,.22),transparent 70%)}
+  .btn{display:flex;align-items:center;justify-content:center;gap:8px;height:50px;border-radius:999px;font-weight:800;font-size:14px}
+  .btn-white{background:#fff;color:#12382A}
+  .btn-ink{background:#1A1917;color:#fff}
+  .btn-green{background:#1F7A4D;color:#fff}
+  .row{display:flex;align-items:center;gap:10px;padding:11px 0;border-top:1px solid #EEF0E6}
+  .dark .row{border-color:#262622}
+  .icon{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;font-size:18px;flex:0 0 38px}
+  .bars{display:flex;align-items:end;gap:8px;height:74px;margin-top:10px}
+  .bar{flex:1;border-radius:7px;text-align:center}
+  .pill{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:800;letter-spacing:.4px;padding:5px 9px;border-radius:999px}
+  .nav{margin-top:auto;background:rgba(255,255,255,.9);backdrop-filter:blur(16px);border-radius:22px;display:flex;padding:8px;border:1px solid #E2E6D8}
+  .dark .nav{background:#1A1C1A;border-color:#2E2E2A}
+  .nav div{flex:1;text-align:center;font-size:18px;padding:7px 0;border-radius:14px}
+  .nav .on{background:#ECEEE3}
+  .dark .nav .on{background:#2E2E2A}
+  .set{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #E2E6D8;border-radius:16px;padding:12px;margin-top:8px}
+  .dark .set{background:#191B19;border-color:#2A2A27}
+  .dot{width:8px;height:8px;border-radius:99px}
+  svg.chart{width:100%;height:120px}
+  .meta{font-size:12px;color:#66635C} .dark .meta{color:#A8A59C}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="kicker">OVERLOAD • IMPLEMENTED — SAGE MODERN</div>
+  <h1>Shipped: less dated, same logbook.</h1>
+  <div class="sub">3 phone-accurate concepts using your real data shapes (Today → Active → Progress). Concept A is evolution (ship this). Concept B is bolder if you want athletic energy. Open this file on your phone to feel the sizes.</div>
+
+  <div class="grid">
+    <!-- CONCEPT A -->
+    <div class="concept">
+      <span class="tag">A — SAGE MODERN • SHIPPED</span>
+      <h2>Warm paper, hero start</h2>
+      <p>Same green #1F7A4D. Larger Tight headlines, 24r cards with soft shadow, dark green hero for Next Workout, 96px week chart, sliver-style header.</p>
+      <p style="color:#1F7A4D;font-weight:700">✓ Implemented in Flutter: Inter Tight + Inter, 24r cards, dark hero, 96px week bars, slivers + fade, skeletons.</p>
+      <div class="phones">
+        <div class="phone"><div class="notch"></div><div class="screen">
+          <div class="small">TUESDAY 9 DEC</div>
+          <div class="title" style="font-size:30px;margin:4px 0 12px">Today's<br/>training</div>
+          <div class="card" style="padding:14px"><div style="display:flex;gap:14px">
+            <div><div class="title" style="font-size:22px">3</div><div class="meta" style="font-weight:800;font-size:10px;letter-spacing:.7px">WORKOUTS</div></div>
+            <div><div class="title" style="font-size:22px">38</div><div class="meta" style="font-weight:800;font-size:10px;letter-spacing:.7px">SETS</div></div>
+            <div><div class="title" style="font-size:22px">4.2k</div><div class="meta" style="font-weight:800;font-size:10px;letter-spacing:.7px">KG LIFTED</div></div>
+          </div><div class="bars">
+            <div class="bar" style="height:22px;background:#E4E8D8"></div><div class="bar" style="height:48px;background:#1F7A4D33"></div><div class="bar" style="height:34px;background:#1F7A4D33"></div><div class="bar" style="height:60px;background:#1F7A4D33"></div><div class="bar" style="height:40px;background:#1F7A4D33"></div><div class="bar" style="height:14px;background:#E4E8D8"></div><div class="bar" style="height:68px;background:#1F7A4D"></div>
+          </div></div>
+          <div class="hero" style="margin-top:12px"><div class="pill" style="background:rgba(255,255,255,.18);color:#fff">⚡ NEXT WORKOUT</div>
+            <div class="title" style="font-size:24px;margin:8px 0 4px">Full Body A</div>
+            <div style="opacity:.85;font-size:12px;font-weight:600">5 exercises • 14 sets • top 80 kg</div>
+            <div class="btn btn-white" style="margin-top:12px">▶ Start workout</div></div>
+          <div class="nav"><div class="on">◉</div><div>🏋</div><div>📈</div><div>🕘</div><div>⚙</div></div>
+        </div></div>
+        <div class="phone"><div class="notch"></div><div class="screen">
+          <div class="small">FOCUS • SET 3/5</div>
+          <div class="title" style="font-size:26px;margin:4px 0">Barbell Squat</div>
+          <div class="meta">80 kg × 5 • RIR 2 • rest 3:00</div>
+          <div class="set"><div style="flex:1"><b>Set 3</b><div class="meta">80 × 5 • RIR 2</div></div><div class="pill" style="background:#D9E8D2;color:#14532D">✓ LOGGED</div></div>
+          <div class="set" style="border-color:#1F7A4D;border-width:1.5px"><div style="flex:1"><b>Set 4 — now</b><div class="meta">80 × 5 • RIR 2</div></div><div class="btn btn-green" style="height:42px;padding:0 18px">Log</div></div>
+          <div class="set" style="opacity:.7"><div style="flex:1"><b>Set 5</b><div class="meta">80 × 5 • RIR 2</div></div><div class="meta">up next</div></div>
+          <div class="card" style="margin-top:10px;display:flex;gap:10px;align-items:center"><div style="font-size:22px">⏱</div><div><b>Rest 02:14</b><div class="meta">Time for your next set</div></div></div>
+          <div class="nav"><div>◉</div><div class="on">🏋</div><div>📈</div><div>🕘</div><div>⚙</div></div>
+        </div></div>
+      </div>
+    </div>
+
+    <!-- CONCEPT B -->
+    <div class="concept" style="background:#0E100E;border-color:#222;color:#F4F3EF;opacity:.55">
+      <div style="font-size:11px;font-weight:800;letter-spacing:.8px;opacity:.7;margin-bottom:8px">Deferred — not implemented</div>
+      <span class="tag dark">B — ATHLETIC DARK</span>
+      <h2 style="color:#fff">Near-black, loud numbers</h2>
+      <p style="color:#A8A59C">Same structure, inverted. Lime-green glow on CTA, huge tabular numbers, blurred bottom Log bar. Feels like Strava / Nike Training.</p>
+      <div class="phones">
+        <div class="phone dark"><div class="notch"></div><div class="screen">
+          <div class="small">🔥 6-WEEK STREAK</div>
+          <div class="title" style="font-size:34px;color:#fff;margin:4px 0">TODAY</div>
+          <div class="meta">Tuesday • Full Body A • 45 min</div>
+          <div class="hero" style="margin-top:12px;background:linear-gradient(150deg,#57C785,#1F7A4D)"><div class="title" style="font-size:42px">80<span style="font-size:16px">kg</span></div><div style="font-weight:700;font-size:12px;letter-spacing:.8px">TOP SQUAT • +2.5 KG VS LAST</div>
+          <div class="btn" style="background:#0B0F0D;color:#fff;margin-top:12px">Start — 14 sets</div></div>
+          <div class="card" style="margin-top:10px"><b style="font-size:13px">LAST 7 DAYS</b><div class="bars"><div class="bar" style="height:30px;background:#2E2E2A"></div><div class="bar" style="height:52px;background:#57C78555"></div><div class="bar" style="height:40px;background:#57C78555"></div><div class="bar" style="height:66px;background:#57C785"></div><div class="bar" style="height:44px;background:#57C78555"></div><div class="bar" style="height:18px;background:#2E2E2A"></div><div class="bar" style="height:70px;background:#fff"></div></div></div>
+          <div class="nav"><div class="on">◉</div><div>🏋</div><div>📈</div><div>🕘</div><div>⚙</div></div>
+        </div></div>
+        <div class="phone dark"><div class="notch"></div><div class="screen">
+          <div class="small">LIVE • 24:12</div><div class="title" style="color:#fff;font-size:26px">Squat • 80×5</div>
+          <svg class="chart" viewBox="0 0 260 120"><path d="M0,90 C30,88 45,60 70,62 S110,85 135,55 S190,30 260,22" fill="none" stroke="#57C785" stroke-width="3" stroke-linecap="round"/><circle cx="260" cy="22" r="5" fill="#57C785"/></svg>
+          <div class="card"><b>e1RM 94 kg</b><div class="meta">+6 kg this block • all reps logged</div></div>
+          <div class="btn" style="background:#57C785;color:#0B2016;margin-top:10px">Log set 4 — 80 × 5</div>
+          <div class="nav"><div>◉</div><div class="on">🏋</div><div>📈</div><div>🕘</div><div>⚙</div></div>
+        </div></div>
+      </div>
+    </div>
+
+    <!-- CONCEPT C -->
+    <div class="concept" style="opacity:.55">
+      <div style="font-size:11px;font-weight:800;letter-spacing:.8px;opacity:.7;margin-bottom:8px">Deferred — not implemented</div>
+      <span class="tag">C — CLEAN PROGRESS</span>
+      <h2>Charts that sell progress</h2>
+      <p>Progress + History refresh: segmented metric pills, touch tooltip, compact axis (12k), skeleton loading instead of spinner, date-month groups.</p>
+      <div class="phones">
+        <div class="phone min"><div class="notch"></div><div class="screen">
+          <div class="small">PROGRESS</div><div class="title" style="font-size:26px">Bench Press</div>
+          <div style="display:flex;gap:6px;margin:10px 0"><div class="pill" style="background:#1A1917;color:#fff">1RM</div><div class="pill" style="background:#EEF0E6">Weight</div><div class="pill" style="background:#EEF0E6">Volume</div><div class="pill" style="background:#EEF0E6">Reps</div></div>
+          <div class="card"><div class="title" style="font-size:28px">92.5 kg</div><div class="meta">est. 1RM • +2.5 this month</div>
+          <svg class="chart" viewBox="0 0 260 120"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1F7A4D" stop-opacity=".28"/><stop offset="1" stop-color="#1F7A4D" stop-opacity=".02"/></linearGradient></defs><path d="M0,100 L40,92 L80,94 L120,78 L160,74 L200,52 L260,34 L260,120 L0,120Z" fill="url(#g)"/><path d="M0,100 L40,92 L80,94 L120,78 L160,74 L200,52 L260,34" fill="none" stroke="#1F7A4D" stroke-width="3" stroke-linecap="round"/></svg>
+          <div class="pill" style="background:#1A1917;color:#fff">● 12 Nov — 92.5 kg</div></div>
+          <div class="nav"><div>◉</div><div>🏋</div><div class="on">📈</div><div>🕘</div><div>⚙</div></div>
+        </div></div>
+        <div class="phone min"><div class="notch"></div><div class="screen">
+          <div class="small">HISTORY • NOV 2026</div><div class="title" style="font-size:26px">12 workouts</div><div class="meta">38 sets • 4,180 kg volume</div>
+          <div class="row"><div class="icon" style="background:#EEF0E6">🏋</div><div style="flex:1"><b>Full Body B</b><div class="meta">Yesterday • 42 min • 820 kg</div></div><div>›</div></div>
+          <div class="row"><div class="icon" style="background:#EEF0E6">🏋</div><div style="flex:1"><b>Full Body A</b><div class="meta">2 days ago • 48 min • 910 kg</div></div><div>›</div></div>
+          <div class="row"><div class="icon" style="background:#EEF0E6">🏋</div><div style="flex:1"><b>Push • Chest focus</b><div class="meta">4 days ago • 51 min</div></div><div>›</div></div>
+          <div class="card" style="margin-top:10px">History lives only on this phone. Nothing is uploaded.</div>
+          <div class="nav"><div>◉</div><div>🏋</div><div>📈</div><div class="on">🕘</div><div>⚙</div></div>
+        </div></div>
+      </div>
+    </div>
+  </div>
+  <p class="sub" style="margin-top:18px">Tell me A / B / C (or “A header + B workout”) and I’ll implement it in Flutter — fonts, tokens, hero, slivers, skeletons, no logic changes.</p>
+  <p class="sub" style="margin-top:8px">Flutter matches this mock: lib/core/theme.dart tokens, Today hero gradient #12382A→#1F7A4D, white Start button.</p>
+</div>
+</body>
+</html>

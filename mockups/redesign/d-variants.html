@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overload redesign — D variants</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#101012; color:#EDEDF0; font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; padding:48px 28px 72px; }
+  .wrap { max-width:1080px; margin:0 auto; }
+  .kick { font-size:11px; font-weight:700; letter-spacing:.14em; color:#7DD3FC; text-transform:uppercase; }
+  h1 { font-size:34px; letter-spacing:-.02em; margin:10px 0 12px; }
+  .lede { color:#A6A6B3; font-size:15px; line-height:1.65; max-width:700px; margin-bottom:34px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  @media (max-width:760px) { .grid { grid-template-columns:1fr; } }
+  a.card { display:block; text-decoration:none; color:inherit; border:1px solid #2A2A32; border-radius:20px; padding:26px 26px 22px; background:#17171C; transition:border-color .15s; }
+  a.card:hover { border-color:#4A4A58; }
+  a.card .sw { height:10px; border-radius:99px; margin-bottom:18px; }
+  a.card h2 { font-size:20px; letter-spacing:-.01em; margin-bottom:8px; }
+  a.card p { font-size:13.5px; line-height:1.65; color:#A6A6B3; }
+  a.card .meta { margin-top:14px; font-size:11px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; }
+  .d1 .sw { background:linear-gradient(90deg,#F6F6F2,#fff 55%,#2563EB); } .d1 .meta { color:#7DD3FC; }
+  .d2 .sw { background:linear-gradient(90deg,#101013,#26262C 55%,#F5B544); } .d2 .meta { color:#F5B544; }
+  .d3 .sw { background:linear-gradient(90deg,#F4F5F0,#EDF1E4 55%,#1F7A4D); } .d3 .meta { color:#8FD0A8; }
+  .d4 .sw { background:linear-gradient(90deg,#FFFFFF,#E4E4DE 55%,#E4572E); } .d4 .meta { color:#F0967A; }
+  .note { margin-top:30px; border:1px solid #2A2A32; border-radius:16px; padding:20px 24px; color:#A6A6B3; font-size:13.5px; line-height:1.7; background:#141418; }
+  .note b { color:#EDEDF0; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="kick">Overload redesign · Based on D (Instrument)</div>
+    <h1>Four ways to finish D</h1>
+    <p class="lede">Same grouped layout and logbook density in all four — pick the finish: polished light, dark, softened, or extra-large for the gym floor. Tell me D1–D4 (mixing is fine too) and I’ll build it in Flutter.</p>
+    <div class="grid">
+      <a class="card d1" href="d1-refined.html">
+        <div class="sw"></div>
+        <h2>D1 · Instrument, refined</h2>
+        <p>Original D with breathing room: ruled rows inside soft white panels, larger type, blue accent used only for state. The conservative polish of D.</p>
+        <div class="meta">Light · balanced · closest to D</div>
+      </a>
+      <a class="card d2" href="d2-dark.html">
+        <div class="sw"></div>
+        <h2>D2 · Instrument, dark</h2>
+        <p>The logbook after dark: warm charcoal panels, amber instrument accent, tabular numbers glowing quietly. Easiest to read under gym lights.</p>
+        <div class="meta">Dark · amber · night training</div>
+      </a>
+      <a class="card d3" href="d3-hybrid.html">
+        <div class="sw"></div>
+        <h2>D3 · Instrument, softened</h2>
+        <p>Same rows, calmer temperature: programs sit in sage-tinted panels, accent turns deep green. D without the sterile edge.</p>
+        <div class="meta">Light · sage + green · friendly</div>
+      </a>
+      <a class="card d4" href="d4-xl.html">
+        <div class="sw"></div>
+        <h2>D4 · Instrument, gym-readable</h2>
+        <p>D turned up: pure white, hard 2px group rules, 17px names, 46px play targets for chalky thumbs mid-set. Fewer rows per screen, zero squinting.</p>
+        <div class="meta">Light · XL type · one-handed use</div>
+      </a>
+    </div>
+    <div class="note"><b>Shared structure:</b> Routines/Programs segmented toggle, your routines first, five Jeff Nippard programs as single rows that open a day-by-day detail (days expand to show exercises with sets × reps; ▶ starts the day).</div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,729 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overload — Precision concept</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  .precision-screen .appbar { padding-bottom: 8px; }
+  .precision-screen .scroll { padding-top: 2px; }
+
+  .session-strip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 2px 10px;
+    color: var(--muted);
+    font-size: 9.5px;
+    font-weight: 650;
+  }
+  .session-strip .dot { width: 3px; height: 3px; border-radius: 50%; background: var(--line); }
+  .session-strip .num { color: var(--ink); }
+
+  .ex-card { padding: 12px 12px 10px; margin-bottom: 9px; }
+  .ex-card.tight { padding-bottom: 12px; }
+  .ex-head { display: flex; align-items: center; gap: 9px; }
+  .ex-head .monogram { width: 34px; height: 34px; border-radius: 10px; }
+  .ex-title { font-size: 12.5px; font-weight: 800; letter-spacing: -0.015em; }
+  .ex-meta { margin-top: 2px; color: var(--muted); font-size: 9px; font-weight: 600; }
+  .ex-head .chip { margin-left: auto; }
+  .next-load {
+    margin-left: auto;
+    text-align: right;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+  .next-load small { display: block; margin-top: 1px; color: var(--muted); font-size: 8px; font-weight: 650; letter-spacing: 0.03em; }
+
+  .ptable { margin-top: 10px; }
+  .prow {
+    display: grid;
+    grid-template-columns: 18px 1fr 1fr 64px;
+    align-items: center;
+    gap: 6px;
+    min-height: 29px;
+    border-top: 1px solid var(--line);
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .prow.ph {
+    min-height: 21px;
+    border-top: 0;
+    color: var(--muted);
+    font-size: 7.5px;
+    font-weight: 750;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .prow .setno { color: var(--muted); font-size: 9.5px; font-weight: 750; }
+  .prow.current {
+    margin: 0 -7px;
+    padding: 0 7px;
+    border-top-color: transparent;
+    border-radius: 9px;
+    background: var(--accent-soft);
+  }
+  .prow.current .setno { color: var(--accent-ink); }
+  .prow .val { display: flex; align-items: center; gap: 4px; }
+  .prow .val b { font-weight: 750; }
+  .prow .val span { color: var(--muted); font-size: 9px; }
+  .prow .tiny-rir {
+    display: inline-grid; place-items: center;
+    width: 15px; height: 15px; border-radius: 50%;
+    color: #111; font-size: 7.5px; font-weight: 850; font-style: normal;
+  }
+  .prow .logged { display: flex; align-items: center; justify-content: flex-end; gap: 4px; color: var(--good); font-weight: 750; font-size: 10px; }
+  .prow .logged .check { font-size: 10px; }
+  .prow .auto { color: var(--muted); font-size: 8.5px; font-weight: 650; text-align: right; }
+
+  .quick-log {
+    display: grid;
+    grid-template-columns: 1fr 15px 1fr 38px;
+    align-items: end;
+    gap: 6px;
+    margin-top: 9px;
+    padding-top: 9px;
+    border-top: 1px dashed var(--line);
+  }
+  .ql-field {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    height: 33px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--soft);
+  }
+  .ql-field label { color: var(--muted); font-size: 7px; font-weight: 800; letter-spacing: 0.08em; }
+  .ql-field input {
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 800;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .quick-log .x { align-self: center; color: var(--muted); font-size: 10px; text-align: center; }
+  .quick-log .go {
+    display: grid;
+    place-items: center;
+    height: 33px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--accent-contrast);
+    font-size: 15px;
+    font-weight: 900;
+  }
+  .quick-log.logged .go { background: var(--good-soft); color: var(--good); }
+
+  .whyline {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 8px;
+    color: var(--muted);
+    font-size: 8.5px;
+    font-weight: 600;
+  }
+  .whyline .wand { color: #7dd3fc; font-size: 10px; }
+  .whyline .why-tag {
+    margin-left: auto;
+    padding: 3px 6px;
+    border-radius: 5px;
+    background: var(--soft);
+    color: var(--accent-ink);
+    font-size: 7.5px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+  }
+
+  .ex-progress { margin-left: auto; color: var(--muted); font-size: 9px; font-weight: 700; }
+
+  .finish-row { display: flex; gap: 8px; }
+  .finish-row .btn { min-height: 46px; }
+  .finish-row .btn.ghost { flex: 1; }
+  .finish-row .btn.primary { flex: 1.45; }
+
+  /* Phone 2 — focused set logger */
+  .focus-head { text-align: center; padding: 3px 0 12px; }
+  .focus-head .crumb { color: var(--muted); font-size: 9px; font-weight: 750; letter-spacing: 0.12em; text-transform: uppercase; }
+  .focus-head h3 { margin: 6px 0 3px; font-size: 19px; letter-spacing: -0.03em; }
+  .focus-head .last { color: var(--muted); font-size: 10px; font-weight: 600; }
+  .target-band {
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--accent-soft);
+    border-radius: 16px;
+    background: linear-gradient(120deg, rgba(249,115,22,.13), rgba(249,115,22,.035));
+  }
+  .target-band .tb-label { color: var(--accent-ink); font-size: 8px; font-weight: 850; letter-spacing: 0.12em; }
+  .target-band .tb-main { margin-top: 3px; font-size: 23px; font-weight: 850; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+  .target-band .tb-main span { color: var(--muted); font-weight: 600; }
+  .target-band .rir-dot { width: 29px; height: 29px; font-size: 10px; }
+  .target-band .why-btn {
+    margin-left: auto; align-self: stretch;
+    display: grid; place-items: center; gap: 2px;
+    min-width: 47px;
+    border: 1px solid var(--accent-soft);
+    border-radius: 11px;
+    background: rgba(0,0,0,.14);
+    color: var(--accent-ink);
+    font-size: 15px;
+  }
+  .target-band .why-btn small { font-size: 7px; font-weight: 800; letter-spacing: 0.06em; }
+
+  .editor { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .editor .stepper {
+    padding: 9px 10px 8px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+  }
+  .stepper .s-label { color: var(--muted); font-size: 7.5px; font-weight: 800; letter-spacing: 0.1em; }
+  .stepper .s-row { display: flex; align-items: center; gap: 5px; margin-top: 4px; }
+  .stepper .s-val { flex: 1; text-align: center; font-size: 25px; font-weight: 850; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
+  .stepper .s-val small { font-size: 9px; font-weight: 650; color: var(--muted); letter-spacing: 0; }
+  .stepper .s-btn {
+    display: grid; place-items: center;
+    width: 27px; height: 27px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--soft);
+    color: var(--ink);
+    font-size: 13px;
+  }
+  .plate-hint { margin-top: 7px; text-align: center; color: var(--muted); font-size: 8px; font-weight: 600; }
+  .plate-hint b { color: var(--ink); font-weight: 750; }
+
+  .effort { margin-top: 12px; }
+  .effort-top { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 7px; }
+  .effort-top .label { font-size: 8px; font-weight: 850; letter-spacing: 0.11em; color: var(--muted); }
+  .effort-top .hint { color: var(--muted); font-size: 8px; font-weight: 600; }
+  .effort .rir-pill { height: 30px; cursor: pointer; transition: transform .12s ease; }
+  .effort .rir-pill:hover { transform: translateY(-1px); }
+  .effort .rir-pill.sel { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .effort .rir-note { margin-top: 7px; color: var(--muted); font-size: 8.5px; line-height: 1.45; }
+  .effort .rir-note b { color: var(--ink); }
+
+  .focus-screen .keypad { margin-top: auto; padding-bottom: 4px; }
+  .focus-screen .sticky-cta { padding-top: 4px; }
+  .focus-screen .sticky-cta .btn { min-height: 49px; }
+  .focus-screen .sticky-cta .sub-cta { margin-top: 6px; text-align: center; color: var(--muted); font-size: 8px; font-weight: 650; }
+
+  /* Phone 3 — why sheet */
+  .why-screen { --screen-bg: #0b0c0e; }
+  .why-backdrop { position: relative; flex: 0 0 auto; height: 104px; padding: 0 20px; opacity: .38; }
+  .why-backdrop .bd-title { font-size: 17px; font-weight: 800; }
+  .why-backdrop .bd-sub { margin-top: 3px; font-size: 9px; color: var(--muted); }
+  .why-backdrop .bd-row { display: flex; gap: 8px; margin-top: 12px; }
+  .why-backdrop .bd-pill { height: 34px; flex: 1; border-radius: 9px; background: var(--soft); }
+  .why-sheet {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    border-radius: 26px 26px 0 0;
+    background: var(--surface);
+    box-shadow: 0 -20px 50px rgba(0,0,0,.45);
+  }
+  .sheet-grab { width: 38px; height: 4px; margin: 10px auto 4px; border-radius: 4px; background: var(--line); }
+  .sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 20px 8px; scrollbar-width: none; }
+  .sheet-body::-webkit-scrollbar { display: none; }
+  .why-kicker { display: flex; align-items: center; gap: 6px; color: #7dd3fc; font-size: 8.5px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+  .why-kicker .wand { font-size: 13px; }
+  .why-title { margin: 8px 0 5px; font-size: 24px; line-height: 1.05; letter-spacing: -0.04em; }
+  .why-sub { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.55; }
+  .why-math { margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); }
+  .why-math .mrow { display: flex; align-items: center; justify-content: space-between; padding: 5px 0; font-size: 10px; }
+  .why-math .mrow + .mrow { border-top: 1px solid var(--line); }
+  .why-math .mrow span { color: var(--muted); font-weight: 650; }
+  .why-math .mrow b { font-weight: 800; font-variant-numeric: tabular-nums; }
+  .why-math .mrow .good { color: var(--good); }
+  .verdict {
+    display: flex; align-items: flex-start; gap: 9px;
+    margin-top: 10px;
+    padding: 10px;
+    border: 1px solid rgba(74,222,128,.18);
+    border-radius: 12px;
+    background: var(--good-soft);
+    font-size: 9.5px;
+    line-height: 1.5;
+  }
+  .verdict .v-icon { display: grid; place-items: center; flex: 0 0 18px; height: 18px; border-radius: 50%; background: var(--good); color: #06230f; font-size: 9px; font-weight: 900; }
+  .verdict b { font-weight: 800; }
+  .review-card {
+    margin-top: 10px;
+    padding: 10px;
+    border: 1px solid rgba(253,224,71,.2);
+    border-radius: 12px;
+    background: rgba(253,224,71,.07);
+  }
+  .review-card .rc-top { display: flex; align-items: center; gap: 6px; color: #fde047; font-size: 8px; font-weight: 850; letter-spacing: 0.09em; text-transform: uppercase; }
+  .review-card .rc-dot { width: 6px; height: 6px; border-radius: 50%; background: #fde047; }
+  .review-card p { margin: 6px 0 0; color: #d6d3d1; font-size: 9px; line-height: 1.55; }
+  .review-card .flag-row { display: flex; gap: 5px; margin-top: 8px; }
+  .sheet-foot { flex: 0 0 auto; padding: 10px 20px 16px; border-top: 1px solid var(--line); background: var(--surface); }
+  .sheet-foot .btn { min-height: 46px; }
+  .sheet-foot .fine { margin-top: 7px; text-align: center; color: var(--muted); font-size: 8px; font-weight: 600; }
+
+  .toast {
+    position: absolute; left: 50%; bottom: 90px; z-index: 60;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #22262c;
+    color: var(--ink);
+    font-size: 9px;
+    font-weight: 700;
+    white-space: nowrap;
+    opacity: 0;
+    transform: translate(-50%, 8px);
+    transition: opacity .18s ease, transform .18s ease;
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  @media (max-width: 520px) {
+    .prow { grid-template-columns: 16px 1fr 1fr 60px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <a class="back-link" href="index.html">&larr; All concepts</a>
+
+  <header class="page-head">
+    <div class="eyebrow">Concept 01 &middot; Precision</div>
+    <h1>Every rep,<br>accounted for.</h1>
+    <p>
+      The densest direction. A MacroFactor-style prescription table keeps last week, today&rsquo;s target and every
+      logged set visible at once. One tap opens the focused logger; the wand explains any change in plain language.
+      Built for people who want to see the whole session and trust the math.
+    </p>
+    <div class="tags">
+      <span class="tag">Dense table</span>
+      <span class="tag">Per-set targets</span>
+      <span class="tag">RIR strip</span>
+      <span class="tag">Inline keypad</span>
+      <span class="tag">Blue / yellow wand</span>
+      <span class="tag">Dark</span>
+    </div>
+  </header>
+
+  <div class="phones">
+
+    <!-- ============ PHONE 1 — TODAY'S SESSION ============ -->
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="phone-notch"></div>
+        <div class="phone-inner precision-screen">
+          <div class="status"><span>9:41</span><span class="sicons">▮▮▮ ◔ <span class="battery"></span></span></div>
+
+          <div class="appbar">
+            <button class="iconbtn" aria-label="Back">&lsaquo;</button>
+            <div class="title">
+              <h2>Full Body B</h2>
+              <div class="sub">Week 2 &middot; 28 min elapsed</div>
+            </div>
+            <button class="iconbtn" aria-label="Session menu">&hellip;</button>
+          </div>
+
+          <div class="restbar">
+            <span class="rest-label">Rest</span>
+            <span class="time num" data-rest>1:24</span>
+            <div class="mini-progress" style="flex:1"><span data-restbar style="width:42%"></span></div>
+            <div class="rest-actions"><span>+30s</span><span>Skip</span></div>
+          </div>
+
+          <div class="scroll">
+            <div class="session-strip">
+              <span><b class="num" style="color:var(--ink)">3</b> / 15 sets</span>
+              <span class="dot"></span>
+              <span>Bench press</span>
+              <span class="dot"></span>
+              <span>Target RIR 2</span>
+            </div>
+
+            <!-- bench -->
+            <section class="card ex-card">
+              <div class="ex-head">
+                <div class="monogram">BP</div>
+                <div>
+                  <div class="ex-title">Barbell Bench Press</div>
+                  <div class="ex-meta">3 sets &middot; 6&ndash;10 reps &middot; RIR 2</div>
+                </div>
+                <span class="chip accent">Now</span>
+              </div>
+
+              <div class="ptable">
+                <div class="prow ph">
+                  <span>Set</span><span>Last</span><span>Auto target</span><span style="text-align:right">Logged</span>
+                </div>
+                <div class="prow done">
+                  <span class="setno">1</span>
+                  <span class="val"><b>30</b><span>&times;</span><b>9</b><i class="tiny-rir rir-2">2</i></span>
+                  <span class="val"><b>30</b><span>&times;</span><b>10</b><i class="tiny-rir rir-2">2</i></span>
+                  <span class="logged">30 &times; 10 <span class="check">&#10003;</span></span>
+                </div>
+                <div class="prow current">
+                  <span class="setno">2</span>
+                  <span class="val" style="color:var(--muted)">&mdash;</span>
+                  <span class="val"><b>30</b><span>&times;</span><b>10</b><i class="tiny-rir rir-2">2</i></span>
+                  <span class="auto" style="color:var(--accent-ink)">next</span>
+                </div>
+                <div class="prow">
+                  <span class="setno">3</span>
+                  <span class="val" style="color:var(--muted)">&mdash;</span>
+                  <span class="val"><b>30</b><span>&times;</span><b>10</b><i class="tiny-rir rir-2">2</i></span>
+                  <span class="auto">auto</span>
+                </div>
+              </div>
+
+              <div class="quick-log" data-quicklog>
+                <div class="ql-field"><label>KG</label><input value="30" aria-label="Weight in kilograms"></div>
+                <div class="x">&times;</div>
+                <div class="ql-field"><label>REPS</label><input value="10" aria-label="Repetitions"></div>
+                <button class="go" data-log-set aria-label="Log set">&#10003;</button>
+              </div>
+
+              <div class="whyline">
+                <span class="wand">&#10022;</span>
+                <span>On track &mdash; +1 rep from last week, load held</span>
+                <span class="why-tag">WHY</span>
+              </div>
+            </section>
+
+            <!-- squat -->
+            <section class="card ex-card tight">
+              <div class="ex-head">
+                <div class="monogram small">SQ</div>
+                <div>
+                  <div class="ex-title">Barbell Squat</div>
+                  <div class="ex-meta">3 sets &middot; 6&ndash;10 reps &middot; RIR 2</div>
+                </div>
+                <div class="next-load num">40 &times; 9 <small>NEXT</small></div>
+              </div>
+            </section>
+
+            <!-- pull-up -->
+            <section class="card ex-card tight">
+              <div class="ex-head">
+                <div class="monogram small">PU</div>
+                <div>
+                  <div class="ex-title">Pull-Up</div>
+                  <div class="ex-meta">3 sets &middot; 6&ndash;10 reps &middot; +5 kg &middot; RIR 2</div>
+                </div>
+                <div class="next-load num">+5 &times; 8 <small>NEXT</small></div>
+              </div>
+            </section>
+
+            <div class="session-strip" style="padding:4px 2px 0">
+              <span>2 exercises left</span>
+              <span class="dot"></span>
+              <span>Est. 24 min</span>
+            </div>
+          </div>
+
+          <div class="sticky-cta">
+            <div class="finish-row">
+              <button class="btn ghost">+ Exercise</button>
+              <button class="btn primary">Finish workout</button>
+            </div>
+          </div>
+
+          <div class="toast" data-toast>Set 2 logged &middot; rest started</div>
+          <div class="home-bar"></div>
+        </div>
+      </div>
+      <div class="phone-caption">
+        <span class="cap-num">01</span>
+        <span><b style="color:#e4e4e7">Session table.</b> Last week, auto target, and logged work share one row. The active set is pre-filled, so logging is a single tap. The rest timer never leaves the screen.</span>
+      </div>
+    </div>
+
+    <!-- ============ PHONE 2 — FOCUSED LOGGER ============ -->
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="phone-notch"></div>
+        <div class="phone-inner precision-screen focus-screen">
+          <div class="status"><span>9:41</span><span class="sicons">▮▮▮ ◔ <span class="battery"></span></span></div>
+
+          <div class="appbar">
+            <button class="iconbtn" aria-label="Close">&lsaquo;</button>
+            <div class="title">
+              <h2>Bench Press</h2>
+              <div class="sub">Set 2 of 3 &middot; rest 1:24</div>
+            </div>
+            <button class="iconbtn" aria-label="More">&hellip;</button>
+          </div>
+
+          <div class="scroll" style="display:flex;flex-direction:column">
+            <div class="focus-head">
+              <div class="crumb">Logging set 2</div>
+              <h3>30 kg &times; 10</h3>
+              <div class="last">Last week 30 &times; 9 @ 2 RIR</div>
+            </div>
+
+            <div class="target-band">
+              <div>
+                <div class="tb-label">AUTO TARGET</div>
+                <div class="tb-main num">30 <span>kg &times;</span> 10 <span>@</span></div>
+              </div>
+              <span class="rir-dot rir-2">2</span>
+              <button class="why-btn" data-open-why>&#10022;<small>WHY</small></button>
+            </div>
+
+            <div class="editor">
+              <div class="stepper">
+                <div class="s-label">WEIGHT</div>
+                <div class="s-row">
+                  <button class="s-btn" data-step="weight" data-dir="-1">&minus;</button>
+                  <div class="s-val num" data-weight>30<small> kg</small></div>
+                  <button class="s-btn" data-step="weight" data-dir="1">+</button>
+                </div>
+              </div>
+              <div class="stepper">
+                <div class="s-label">REPS</div>
+                <div class="s-row">
+                  <button class="s-btn" data-step="reps" data-dir="-1">&minus;</button>
+                  <div class="s-val num" data-reps>10</div>
+                  <button class="s-btn" data-step="reps" data-dir="1">+</button>
+                </div>
+              </div>
+            </div>
+            <div class="plate-hint">Plates per side: <b>10 + 5 kg</b> &middot; bar ignored</div>
+
+            <div class="effort">
+              <div class="effort-top">
+                <span class="label">REPS IN RESERVE</span>
+                <span class="hint">How many were left?</span>
+              </div>
+              <div class="rir-strip" style="padding:0">
+                <span class="rir-pill rir-0" data-rir="0">0</span>
+                <span class="rir-pill rir-1" data-rir="1">1</span>
+                <span class="rir-pill rir-2 sel" data-rir="2">2</span>
+                <span class="rir-pill rir-3" data-rir="3">3</span>
+                <span class="rir-pill rir-4" data-rir="4">4</span>
+                <span class="rir-pill rir-5" data-rir="5">5</span>
+                <span class="rir-pill rir-5" data-rir="6">6</span>
+              </div>
+              <div class="rir-note"><b>2 in reserve</b> matches the target. If this felt harder, tap 1 and the next set will adjust.</div>
+            </div>
+          </div>
+
+          <div class="keypad" data-keypad>
+            <div class="key" data-key="1">1</div>
+            <div class="key" data-key="2">2</div>
+            <div class="key" data-key="3">3</div>
+            <div class="key sub" data-key="del">DEL</div>
+            <div class="key" data-key="4">4</div>
+            <div class="key" data-key="5">5</div>
+            <div class="key" data-key="6">6</div>
+            <div class="key sub" data-key="field">KG</div>
+            <div class="key" data-key="7">7</div>
+            <div class="key" data-key="8">8</div>
+            <div class="key" data-key="9">9</div>
+            <div class="key sub" data-key="field">REPS</div>
+            <div class="key sub" data-key="0">.</div>
+            <div class="key" data-key="0">0</div>
+            <div class="key sub" data-key="clear">CLR</div>
+            <div class="key check" data-key="log">&#10003;</div>
+          </div>
+
+          <div class="sticky-cta">
+            <button class="btn primary wide" data-log-focus>Log set 2 &middot; start rest</button>
+            <div class="sub-cta">Logging 30 kg &times; 10 @ 2 RIR &middot; tap numbers to edit</div>
+          </div>
+
+          <div class="home-bar"></div>
+        </div>
+      </div>
+      <div class="phone-caption">
+        <span class="cap-num">02</span>
+        <span><b style="color:#e4e4e7">One set, zero ambiguity.</b> Target first, then weight, reps and RIR. The keypad only edits the focused field; the plate hint translates the number into your actual plates.</span>
+      </div>
+    </div>
+
+    <!-- ============ PHONE 3 — WHY SHEET ============ -->
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="phone-notch"></div>
+        <div class="phone-inner why-screen">
+          <div class="status"><span>9:41</span><span class="sicons">▮▮▮ ◔ <span class="battery"></span></span></div>
+
+          <div class="why-backdrop">
+            <div class="bd-title">Full Body B</div>
+            <div class="bd-sub">Week 2 &middot; 28 min elapsed</div>
+            <div class="bd-row"><span class="bd-pill"></span><span class="bd-pill"></span><span class="bd-pill"></span></div>
+          </div>
+
+          <div class="why-sheet">
+            <div class="sheet-grab"></div>
+            <div class="sheet-body">
+              <div class="why-kicker"><span class="wand">&#10022;</span> Smart progression &middot; blue wand</div>
+              <h3 class="why-title">Why 30 kg &times; 10?</h3>
+              <p class="why-sub">Your last bench session beat the expected performance for this rep range. Overload adds a rep before it adds load, because the next plate jump is unusually large.</p>
+
+              <div class="why-math">
+                <div class="mrow"><span>Rep range midpoint (6&ndash;10)</span><b>8 reps</b></div>
+                <div class="mrow"><span>Target RIR</span><b>2</b></div>
+                <div class="mrow"><span>Expected max performance</span><b>10 reps</b></div>
+                <div class="mrow"><span>Last session: 9 reps + 2 RIR</span><b class="good">11 reps</b></div>
+                <div class="mrow"><span>Difference</span><b class="good">+1 rep</b></div>
+              </div>
+
+              <div class="verdict">
+                <span class="v-icon">&#10003;</span>
+                <span><b>You outperformed the target.</b> Reps move first: 30 kg &times; 9 becomes 30 kg &times; 10 at the same RIR. Load stays at 30 kg.</span>
+              </div>
+
+              <div class="review-card">
+                <div class="rc-top"><span class="rc-dot"></span> Yellow wand &middot; review</div>
+                <p>30 &rarr; 34 kg is a <b>13% jump</b>, so Overload will not force it. Expand Rep Range is on: you can climb to 12 reps before the next load increase. Weight Match then picks the closest achievable load.</p>
+                <div class="flag-row">
+                  <span class="chip">Expand rep range: on</span>
+                  <span class="chip">Weight match: on</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="sheet-foot">
+              <button class="btn primary wide" data-close-why>Looks right</button>
+              <div class="fine">Targets stay fully editable &middot; change it any time</div>
+            </div>
+          </div>
+
+          <div class="home-bar"></div>
+        </div>
+      </div>
+      <div class="phone-caption">
+        <span class="cap-num">03</span>
+        <span><b style="color:#e4e4e7">The receipt.</b> The wand opens the actual arithmetic and the equipment constraint behind the recommendation. Blue means information; yellow asks you to review a coarse load jump.</span>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="gallery-foot">
+    Concept 01 of 03 &middot; Overload autoprogression &middot; sample data: bench 30 kg &times; 9 @ 2 RIR last week &rarr; 30 kg &times; 10 @ 2 RIR today.
+  </div>
+</div>
+
+<script>
+  // Phone 1: log the active set and start a rest state.
+  (function () {
+    var phone = document.querySelectorAll('.precision-screen')[0];
+    var log = phone.querySelector('[data-log-set]');
+    var quick = phone.querySelector('[data-quicklog]');
+    var toast = phone.querySelector('[data-toast]');
+    var rows = phone.querySelectorAll('.prow');
+    var current = phone.querySelector('.prow.current');
+    var t = null;
+
+    log.addEventListener('click', function () {
+      var inputs = quick.querySelectorAll('input');
+      quick.classList.add('logged');
+      log.innerHTML = '&#10003;';
+      current.classList.remove('current');
+      current.classList.add('done');
+      current.querySelector('.auto').outerHTML = '<span class="logged">' + inputs[0].value + ' &times; ' + inputs[1].value + ' <span class="check">&#10003;</span></span>';
+      var next = current.nextElementSibling;
+      if (next) next.classList.add('current');
+      toast.classList.add('show');
+      clearTimeout(t);
+      t = setTimeout(function () { toast.classList.remove('show'); }, 1900);
+    });
+  })();
+
+  // Phone 2: steppers, RIR selection, keypad.
+  (function () {
+    var screen = document.querySelectorAll('.precision-screen')[1];
+    var weight = screen.querySelector('[data-weight]');
+    var reps = screen.querySelector('[data-reps]');
+    var state = { weight: 30, reps: 10 };
+    var field = 'reps';
+
+    function paint() {
+      weight.innerHTML = state.weight + '<small> kg</small>';
+      reps.textContent = state.reps;
+    }
+
+    screen.querySelectorAll('[data-step]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var key = btn.getAttribute('data-step');
+        var dir = Number(btn.getAttribute('data-dir'));
+        if (key === 'weight') state.weight = Math.max(0, state.weight + dir * 2);
+        else state.reps = Math.max(1, state.reps + dir);
+        paint();
+      });
+    });
+
+    screen.querySelectorAll('[data-rir]').forEach(function (pill) {
+      pill.addEventListener('click', function () {
+        screen.querySelectorAll('[data-rir]').forEach(function (p) { p.classList.remove('sel'); });
+        pill.classList.add('sel');
+        var note = screen.querySelector('.rir-note');
+        var n = pill.getAttribute('data-rir');
+        if (n === '2') note.innerHTML = '<b>2 in reserve</b> matches the target. If this felt harder, tap 1 and the next set will adjust.';
+        else if (n === '0' || n === '1') note.innerHTML = '<b>' + n + ' in reserve</b> is harder than target. The next set will reduce a rep automatically.';
+        else note.innerHTML = '<b>' + n + ' in reserve</b> is easier than target. Overload may add a rep next set.';
+      });
+    });
+
+    screen.querySelectorAll('[data-key]').forEach(function (key) {
+      key.addEventListener('click', function () {
+        var k = key.getAttribute('data-key');
+        if (k === 'field') { field = field === 'weight' ? 'reps' : 'weight'; return; }
+        if (k === 'del') {
+          if (field === 'weight') state.weight = Math.floor(state.weight / 10);
+          else state.reps = Math.floor(state.reps / 10) || 1;
+          paint(); return;
+        }
+        if (k === 'clear') { if (field === 'weight') state.weight = 0; else state.reps = 1; paint(); return; }
+        if (k === 'log') { logSet(); return; }
+        if (k === '0' && key.textContent === '.') return;
+        var digit = Number(k);
+        if (field === 'weight') state.weight = Math.min(99, state.weight * 10 + digit);
+        else state.reps = Math.min(99, state.reps * 10 + digit);
+        paint();
+      });
+    });
+
+    var logged = false;
+    function logSet() {
+      if (logged) return;
+      logged = true;
+      var cta = screen.querySelector('[data-log-focus]');
+      cta.textContent = 'Set 2 logged \u00b7 rest 2:00';
+      cta.style.background = 'var(--good)';
+      cta.style.color = '#06230f';
+      screen.querySelector('.focus-head .crumb').textContent = 'Set 2 complete';
+    }
+    screen.querySelector('[data-log-focus]').addEventListener('click', logSet);
+    paint();
+  })();
+
+  // Phone 3: tiny close interaction on the sheet CTA.
+  (function () {
+    var screen = document.querySelectorAll('.why-screen')[0];
+    var btn = screen.querySelector('[data-close-why]');
+    btn.addEventListener('click', function () {
+      btn.textContent = 'Saved \u00b7 target unchanged';
+      btn.style.background = 'var(--good)';
+      btn.style.color = '#06230f';
+    });
+  })();
+</script>
+</body>
+</html>

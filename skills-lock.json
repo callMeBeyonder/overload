@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "skills": {
+    "sbs-training": {
+      "source": "borisghidaglia/science-based-lifter",
+      "sourceType": "github",
+      "skillPath": "skills/sbs-training/SKILL.md",
+      "computedHash": "15049109ed015c180cb615eb6f6247198fc242ace109d59cbbde524ecb202344"
+    }
+  }
+}

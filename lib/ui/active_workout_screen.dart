@@ -1,0 +1,2530 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/phosphor_icons.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
+import '../core/format.dart';
+import '../core/haptics.dart';
+import '../core/notification_service.dart';
+import '../core/theme.dart';
+import '../domain/autoprogression.dart';
+import '../domain/equipment.dart';
+import '../domain/exercise_profile.dart';
+import '../domain/models.dart';
+import '../state/providers.dart';
+import 'widgets/app_sheet.dart';
+import 'widgets/auto_explanation_sheet.dart';
+import 'widgets/block_pill.dart';
+import 'widgets/bottom_insets.dart';
+import 'widgets/common.dart';
+import 'widgets/focus_controls.dart';
+import 'widgets/focus_sheets.dart';
+import 'widgets/focus_workout_views.dart';
+import 'widgets/plate_breakdown.dart';
+
+class ActiveWorkoutScreen extends ConsumerStatefulWidget {
+  const ActiveWorkoutScreen({super.key, required this.sessionId});
+
+  final int sessionId;
+
+  @override
+  ConsumerState<ActiveWorkoutScreen> createState() =>
+      _ActiveWorkoutScreenState();
+}
+
+class _SetInput {
+  _SetInput({this.weight, required this.reps, required this.rir});
+
+  factory _SetInput.fromSet(SetLog set) {
+    return _SetInput(
+      weight: set.actualWeight ?? set.targetWeight,
+      reps: set.actualReps ?? set.targetReps,
+      rir: set.actualRir ?? set.targetRir,
+    );
+  }
+
+  double? weight;
+  int reps;
+  int rir;
+}
+
+class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
+  final Map<int, _SetInput> _inputs = {};
+  final Map<int, Timer> _saveTimers = {};
+
+  SessionDetail? _detail;
+  Object? _error;
+  bool _loading = true;
+  bool _finishing = false;
+  bool _allowPop = false;
+  bool _leaveDialogOpen = false;
+  bool _reviewMode = false;
+
+  int? _currentSetId;
+  int? _nextSetId;
+  int? _lastLoggedSetId;
+
+  AutoAdjustment? _adjustment;
+  int? _adjustmentSetId;
+
+  Timer? _elapsedTimer;
+  Duration _elapsed = Duration.zero;
+
+  Timer? _restTimer;
+  bool _restVisible = false;
+  bool _restDone = false;
+  DateTime? _restEndsAt;
+  int _restTotal = 0;
+  int _restRemaining = 0;
+  int _restSetNumber = 0;
+  String _restExerciseName = '';
+  int _restNotificationGeneration = 0;
+  bool _permissionRequested = false;
+
+  late final NotificationService _notifications;
+
+  @override
+  void initState() {
+    super.initState();
+    _notifications = ref.read(notificationServiceProvider);
+    unawaited(_enableWakelock());
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _elapsedTimer?.cancel();
+    _restTimer?.cancel();
+    for (final timer in _saveTimers.values) {
+      timer.cancel();
+    }
+    _restNotificationGeneration++;
+    unawaited(_notifications.cancelRestDone());
+    unawaited(_disableWakelock());
+    super.dispose();
+  }
+
+  EquipmentInventory get _inventory =>
+      ref.read(settingsProvider).value?.inventory ??
+      EquipmentInventory.defaultInventory;
+
+  // Cache the engine per inventory instance: constructing a new engine (and
+  // its barbell ladder) on every adjustment would discard the ladder's
+  // memoized plate search. The settings provider hands out a stable
+  // inventory instance until the lifter edits equipment.
+  AutoProgressionEngine? _cachedEngine;
+  EquipmentInventory? _cachedEngineInventory;
+
+  AutoProgressionEngine get _engine {
+    final inventory = _inventory;
+    if (_cachedEngine != null && identical(_cachedEngineInventory, inventory)) {
+      return _cachedEngine!;
+    }
+    final engine = AutoProgressionEngine(inventory);
+    _cachedEngine = engine;
+    _cachedEngineInventory = inventory;
+    return engine;
+  }
+
+  Future<void> _enableWakelock() async {
+    try {
+      await WakelockPlus.enable();
+    } catch (error) {
+      debugPrint('Could not enable wakelock: $error');
+    }
+  }
+
+  Future<void> _disableWakelock() async {
+    try {
+      await WakelockPlus.disable();
+    } catch (error) {
+      debugPrint('Could not disable wakelock: $error');
+    }
+  }
+
+  Future<void> _load({bool showSpinner = true}) async {
+    if (showSpinner) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final detail = await ref
+          .read(repositoryProvider)
+          .getSessionDetail(widget.sessionId);
+      if (!mounted) return;
+      _inputs.clear();
+      for (final exercise in detail.exercises) {
+        for (final set in exercise.sets) {
+          _inputs[set.id] = _SetInput.fromSet(set);
+        }
+      }
+      final current = _firstIncomplete(detail) ?? _lastWorkingSet(detail);
+      setState(() {
+        _detail = detail;
+        _loading = false;
+        _error = null;
+        _currentSetId = current?.id;
+        _reviewMode = false;
+      });
+      _startElapsed(detail.session.startedAt);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error;
+        _loading = false;
+      });
+    }
+  }
+
+  void _startElapsed(DateTime startedAt) {
+    _elapsedTimer?.cancel();
+    _elapsed = DateTime.now().difference(startedAt);
+    _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {
+        _elapsed = DateTime.now().difference(startedAt);
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Session data helpers
+  // ---------------------------------------------------------------------------
+
+  SessionExerciseView? _viewForSetId(int setId) {
+    final detail = _detail;
+    if (detail == null) return null;
+    for (final exercise in detail.exercises) {
+      for (final set in exercise.sets) {
+        if (set.id == setId) return exercise;
+      }
+    }
+    return null;
+  }
+
+  SetLog? _setForId(int setId) {
+    final detail = _detail;
+    if (detail == null) return null;
+    for (final exercise in detail.exercises) {
+      for (final set in exercise.sets) {
+        if (set.id == setId) return set;
+      }
+    }
+    return null;
+  }
+
+  SessionExerciseView? get _currentView {
+    final id = _currentSetId;
+    return id == null ? null : _viewForSetId(id);
+  }
+
+  SetLog? get _currentSet {
+    final id = _currentSetId;
+    return id == null ? null : _setForId(id);
+  }
+
+  Iterable<SetLog> _workingSets(SessionDetail detail) sync* {
+    for (final exercise in detail.exercises) {
+      for (final set in exercise.sets) {
+        if (!set.isWarmup) yield set;
+      }
+    }
+  }
+
+  SetLog? _firstIncomplete(SessionDetail detail) {
+    for (final set in _workingSets(detail)) {
+      if (!set.completed) return set;
+    }
+    return null;
+  }
+
+  SetLog? _lastWorkingSet(SessionDetail detail) {
+    SetLog? last;
+    for (final set in _workingSets(detail)) {
+      last = set;
+    }
+    return last;
+  }
+
+  SetLog? _nextIncompleteAfter(SessionDetail detail, int setId) {
+    var seen = false;
+    for (final set in _workingSets(detail)) {
+      if (seen && !set.completed) return set;
+      if (set.id == setId) seen = true;
+    }
+    return null;
+  }
+
+  void _selectSet(int setId, {bool review = false}) {
+    Haptics.tap();
+    setState(() {
+      _currentSetId = setId;
+      _reviewMode = review;
+    });
+  }
+
+  int get _totalSets {
+    final detail = _detail;
+    if (detail == null) return 0;
+    return _workingSets(detail).length;
+  }
+
+  int get _doneSets {
+    final detail = _detail;
+    if (detail == null) return 0;
+    return _workingSets(detail).where((set) => set.completed).length;
+  }
+
+  bool get _allDone {
+    final total = _totalSets;
+    return total > 0 && _doneSets == total;
+  }
+
+  double get _volume {
+    final detail = _detail;
+    if (detail == null) return 0;
+    var volume = 0.0;
+    for (final set in _workingSets(detail)) {
+      if (!set.completed) continue;
+      final weight = set.actualWeight ?? set.targetWeight ?? 0;
+      final reps = set.actualReps ?? set.targetReps;
+      volume += weight * reps;
+    }
+    return volume;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Input state and persistence
+  // ---------------------------------------------------------------------------
+
+  _SetInput _inputFor(SetLog set) {
+    return _inputs.putIfAbsent(set.id, () => _SetInput.fromSet(set));
+  }
+
+  void _replaceSet(int setId, SetLog Function(SetLog set) update) {
+    final detail = _detail;
+    if (detail == null) return;
+    setState(() {
+      _detail = SessionDetail(
+        session: detail.session,
+        routineName: detail.routineName,
+        block: detail.block,
+        exercises: [
+          for (final exercise in detail.exercises)
+            SessionExerciseView(
+              sessionExercise: exercise.sessionExercise,
+              exercise: exercise.exercise,
+              sets: [
+                for (final set in exercise.sets)
+                  if (set.id == setId) update(set) else set,
+              ],
+            ),
+        ],
+      );
+    });
+  }
+
+  void _scheduleSave(int setId) {
+    _saveTimers.remove(setId)?.cancel();
+    _saveTimers[setId] = Timer(const Duration(milliseconds: 400), () {
+      _saveTimers.remove(setId);
+      unawaited(_persistInput(setId));
+    });
+  }
+
+  Future<bool> _persistInput(int setId, {bool? completed}) async {
+    final set = _setForId(setId);
+    if (set == null) return false;
+    final input = _inputFor(set);
+    try {
+      await ref
+          .read(repositoryProvider)
+          .updateSet(
+            setId,
+            actualWeight: input.weight,
+            actualReps: input.reps,
+            actualRir: input.rir,
+            completed: completed ?? set.completed,
+          );
+      return true;
+    } catch (error) {
+      if (!mounted) return false;
+      _showMessage('Could not save this set: $error');
+      return false;
+    }
+  }
+
+  Future<bool> _persistAll() async {
+    final detail = _detail;
+    if (detail == null) return false;
+    var saved = true;
+    for (final set in _workingSets(detail)) {
+      _saveTimers.remove(set.id)?.cancel();
+      if (!await _persistInput(set.id)) saved = false;
+    }
+    return saved;
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    Haptics.tap();
+    messenger?.showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Steppers
+  // ---------------------------------------------------------------------------
+
+  void _stepWeight(int direction) {
+    final view = _currentView;
+    final set = _currentSet;
+    if (view == null || set == null) return;
+    final input = _inputFor(set);
+    final equipment = view.exercise.equipment;
+
+    if (equipment == EquipmentType.bodyweight) {
+      final next = ((input.weight ?? 0) + direction * 2.5).clamp(0.0, 200.0);
+      Haptics.tap();
+      setState(() => input.weight = next.toDouble());
+      _scheduleSave(set.id);
+      return;
+    }
+
+    if (input.weight == null) {
+      if (direction > 0) {
+        Haptics.tap();
+        unawaited(_promptStartingWeight());
+      }
+      return;
+    }
+
+    final ladder = _inventory.ladderFor(equipment);
+    // The ladder decides: barbell previousLoad reaches 0 (empty bar) on its
+    // own, while a dumbbell at its lightest pair has no lighter step and
+    // must not step down to an unusable 0 kg.
+    final next = direction > 0
+        ? ladder.nextLoad(input.weight!)
+        : ladder.previousLoad(input.weight!);
+    if (next == null) return;
+    Haptics.tap();
+    setState(() => input.weight = next);
+    _scheduleSave(set.id);
+  }
+
+  bool get _canStepWeightUp {
+    final view = _currentView;
+    final set = _currentSet;
+    if (view == null || set == null) return false;
+    final input = _inputFor(set);
+    if (view.exercise.equipment == EquipmentType.bodyweight) return true;
+    final ladder = _inventory.ladderFor(view.exercise.equipment);
+    if (input.weight == null) return ladder.nextLoad(0) != null;
+    return ladder.nextLoad(input.weight!) != null;
+  }
+
+  bool get _canStepWeightDown {
+    final view = _currentView;
+    final set = _currentSet;
+    if (view == null || set == null) return false;
+    final input = _inputFor(set);
+    if (view.exercise.equipment == EquipmentType.bodyweight) {
+      return (input.weight ?? 0) > 0;
+    }
+    if (input.weight == null) return false;
+    return _inventory
+            .ladderFor(view.exercise.equipment)
+            .previousLoad(input.weight!) !=
+        null;
+  }
+
+  void _stepReps(int direction) {
+    final set = _currentSet;
+    if (set == null) return;
+    final input = _inputFor(set);
+    Haptics.tap();
+    setState(() => input.reps = math.max(1, input.reps + direction));
+    _scheduleSave(set.id);
+  }
+
+  void _setRir(int rir) {
+    final set = _currentSet;
+    if (set == null) return;
+    final input = _inputFor(set);
+    setState(() => input.rir = rir);
+    _scheduleSave(set.id);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Starting weight and target edits
+  // ---------------------------------------------------------------------------
+
+  Future<bool> _promptStartingWeight() async {
+    final view = _currentView;
+    final set = _currentSet;
+    if (view == null || set == null) return false;
+    final input = _inputFor(set);
+    final weight = await showStartingWeightSheet(
+      context,
+      exercise: view.exercise,
+      inventory: _inventory,
+      initialWeight: set.targetWeight ?? input.weight,
+    );
+    if (weight == null) return false;
+    if (!mounted) return false;
+    await _applyStartingWeight(view, weight);
+    return true;
+  }
+
+  Future<void> _applyStartingWeight(
+    SessionExerciseView view,
+    double weight,
+  ) async {
+    for (final set in view.sets) {
+      if (set.isWarmup || set.targetWeight != null) continue;
+      final input = _inputFor(set);
+      input.weight = weight;
+      _replaceSet(set.id, (current) => current.copyWith(targetWeight: weight));
+      try {
+        await ref
+            .read(repositoryProvider)
+            .updateSet(
+              set.id,
+              actualWeight: set.actualWeight,
+              actualReps: set.actualReps,
+              actualRir: set.actualRir,
+              completed: set.completed,
+              targetWeight: weight,
+            );
+      } catch (error) {
+        if (!mounted) return;
+        _showMessage('Could not save the starting weight: $error');
+        return;
+      }
+    }
+    if (view.exercise.startingWeight == null) {
+      try {
+        await ref
+            .read(repositoryProvider)
+            .setExerciseStartingWeight(view.exercise.id, weight);
+      } catch (error) {
+        debugPrint('Could not store the exercise starting weight: $error');
+      }
+    }
+  }
+
+  Future<void> _showTargetEditor() async {
+    final view = _currentView;
+    final set = _currentSet;
+    if (view == null || set == null) return;
+    if (set.completed) {
+      _showMessage(
+        'Logged sets keep their original target. Edit what you did instead.',
+      );
+      return;
+    }
+    if (set.targetWeight == null &&
+        view.exercise.equipment != EquipmentType.bodyweight) {
+      await _promptStartingWeight();
+      return;
+    }
+    final result = await showTargetEditorSheet(
+      context,
+      exercise: view.exercise,
+      inventory: _inventory,
+      weight: set.targetWeight,
+      reps: set.targetReps,
+      rir: set.targetRir,
+      repMin: view.sessionExercise.repMin,
+      repMax: view.sessionExercise.repMax,
+    );
+    if (result == null) return;
+    if (!mounted) return;
+    await _applyTargetEdit(view, set, result);
+  }
+
+  Future<void> _applyTargetEdit(
+    SessionExerciseView view,
+    SetLog set,
+    TargetEdit edit,
+  ) async {
+    final input = _inputFor(set);
+    if (!set.completed) {
+      input
+        ..weight = edit.weight
+        ..reps = edit.reps
+        ..rir = edit.rir;
+    }
+    // Actuals are only written when a set is logged. Preserve whatever was
+    // already stored instead of copying the new target into the actual fields.
+    final actualWeight = set.completed ? input.weight : set.actualWeight;
+    final actualReps = set.completed ? input.reps : set.actualReps;
+    final actualRir = set.completed ? input.rir : set.actualRir;
+    _replaceSet(
+      set.id,
+      (current) => current.copyWith(
+        targetWeight: edit.weight,
+        targetReps: edit.reps,
+        targetRir: edit.rir,
+        // Original targets are deliberately NOT rewritten: they are the
+        // immutable grading benchmark (see SetLog). Editing today's target
+        // changes what the lifter aims at, not the yardstick the engine
+        // grades the finished session against.
+        actualWeight: actualWeight,
+        actualReps: actualReps,
+        actualRir: actualRir,
+      ),
+    );
+    try {
+      await ref
+          .read(repositoryProvider)
+          .updateSet(
+            set.id,
+            actualWeight: actualWeight,
+            actualReps: actualReps,
+            actualRir: actualRir,
+            completed: set.completed,
+            targetWeight: edit.weight,
+            targetReps: edit.reps,
+            targetRir: edit.rir,
+          );
+    } catch (error) {
+      if (!mounted) return;
+      _showMessage('Could not save the target: $error');
+      return;
+    }
+
+    for (final sibling in view.sets) {
+      if (sibling.id == set.id || sibling.completed || sibling.isWarmup) {
+        continue;
+      }
+      final siblingInput = _inputFor(sibling);
+      siblingInput.weight = edit.weight;
+      _replaceSet(
+        sibling.id,
+        (current) => current.copyWith(targetWeight: edit.weight),
+      );
+      try {
+        await ref
+            .read(repositoryProvider)
+            .updateSet(
+              sibling.id,
+              actualWeight: sibling.actualWeight,
+              actualReps: sibling.actualReps,
+              actualRir: sibling.actualRir,
+              completed: sibling.completed,
+              targetWeight: edit.weight,
+            );
+      } catch (error) {
+        debugPrint('Could not update a sibling target: $error');
+      }
+    }
+
+    if (view.exercise.startingWeight == null &&
+        edit.weight != null &&
+        view.exercise.equipment != EquipmentType.bodyweight) {
+      try {
+        await ref
+            .read(repositoryProvider)
+            .setExerciseStartingWeight(view.exercise.id, edit.weight!);
+      } catch (error) {
+        debugPrint('Could not store the exercise starting weight: $error');
+      }
+    }
+
+    if (_adjustmentSetId == set.id) {
+      setState(() {
+        _adjustment = null;
+        _adjustmentSetId = null;
+      });
+    }
+    if (mounted) _showMessage('Target updated.');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Logging and live adjustment
+  // ---------------------------------------------------------------------------
+
+  Future<void> _logCurrentSet() async {
+    final view = _currentView;
+    final set = _currentSet;
+    if (view == null || set == null) return;
+    final input = _inputFor(set);
+
+    if (view.exercise.equipment != EquipmentType.bodyweight &&
+        input.weight == null) {
+      final saved = await _promptStartingWeight();
+      if (!saved) return;
+      if (!mounted) return;
+    }
+
+    final weight = view.exercise.equipment == EquipmentType.bodyweight
+        ? (input.weight ?? 0)
+        : input.weight;
+    if (weight == null) return;
+    if (input.reps <= 0) {
+      _showMessage('Enter at least one rep before logging this set.');
+      return;
+    }
+
+    if (set.completed) {
+      await _saveEditedSet(set);
+      return;
+    }
+
+    _saveTimers.remove(set.id)?.cancel();
+    try {
+      await ref
+          .read(repositoryProvider)
+          .updateSet(
+            set.id,
+            actualWeight: weight,
+            actualReps: input.reps,
+            actualRir: input.rir,
+            completed: true,
+            targetWeight: set.targetWeight == null ? weight : null,
+          );
+    } catch (error) {
+      if (!mounted) return;
+      _showMessage('Could not log this set: $error');
+      return;
+    }
+    if (!mounted) return;
+
+    _replaceSet(
+      set.id,
+      (current) => current.copyWith(
+        actualWeight: weight,
+        actualReps: input.reps,
+        actualRir: input.rir,
+        targetWeight: current.targetWeight ?? weight,
+        completed: true,
+        completedAt: DateTime.now(),
+      ),
+    );
+    Haptics.success();
+
+    if (_adjustmentSetId == set.id) {
+      setState(() {
+        _adjustment = null;
+        _adjustmentSetId = null;
+      });
+    }
+
+    final detail = _detail;
+    final next = detail == null ? null : _nextIncompleteAfter(detail, set.id);
+    final sameExerciseNext =
+        next != null && next.sessionExerciseId == set.sessionExerciseId
+        ? next
+        : null;
+
+    if (sameExerciseNext != null) {
+      final nextInput = _inputFor(sameExerciseNext);
+      // In-session adjustments chain off the *current* target (including any
+      // adjustment the lifter already accepted for this set), because the
+      // question is "how did this set compare with what was asked of it
+      // just now". Whole-workout grading deliberately uses the immutable
+      // original targets instead, so accepted adjustments cannot erase a
+      // miss from the progression decision.
+      final performed = AutoSetTarget(
+        setNumber: set.setNumber,
+        weight: weight,
+        reps: set.targetReps,
+        rir: set.targetRir,
+      );
+      final nextTarget = AutoSetTarget(
+        setNumber: sameExerciseNext.setNumber,
+        weight: nextInput.weight ?? sameExerciseNext.targetWeight,
+        reps: sameExerciseNext.targetReps,
+        rir: sameExerciseNext.targetRir,
+      );
+      final result = _engine.adjustNextSet(
+        equipment: view.exercise.equipment,
+        repMin: view.sessionExercise.repMin,
+        repMax: view.sessionExercise.repMax,
+        performed: performed,
+        actualReps: input.reps,
+        actualRir: input.rir,
+        next: nextTarget,
+        atMaxLoad: _isAtMaxLoad(view.exercise.equipment, weight),
+        profile: ExerciseProfile.forExercise(view.exercise),
+      );
+      if (result.changed) {
+        _offerAdjustment(sameExerciseNext, result);
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _lastLoggedSetId = set.id;
+      _nextSetId = next?.id;
+    });
+    _startRest(
+      view.sessionExercise.restSeconds,
+      view.exercise.name,
+      set.setNumber,
+      next?.id,
+    );
+  }
+
+  Future<void> _saveEditedSet(SetLog set) async {
+    final input = _inputFor(set);
+    final view = _viewForSetId(set.id);
+    if (view == null) return;
+    _saveTimers.remove(set.id)?.cancel();
+    try {
+      await ref
+          .read(repositoryProvider)
+          .updateSet(
+            set.id,
+            actualWeight: input.weight,
+            actualReps: input.reps,
+            actualRir: input.rir,
+            completed: true,
+          );
+    } catch (error) {
+      if (!mounted) return;
+      _showMessage('Could not update this set: $error');
+      return;
+    }
+    if (!mounted) return;
+    _replaceSet(
+      set.id,
+      (current) => current.copyWith(
+        actualWeight: input.weight,
+        actualReps: input.reps,
+        actualRir: input.rir,
+      ),
+    );
+    _showMessage('Set updated.');
+    final detail = _detail;
+    final next = detail == null ? null : _firstIncomplete(detail);
+    if (next != null) {
+      _selectSet(next.id);
+    } else {
+      setState(() => _reviewMode = false);
+    }
+  }
+
+  void _offerAdjustment(SetLog nextSet, AutoAdjustment adjustment) {
+    if (!mounted) return;
+    setState(() {
+      _adjustment = adjustment;
+      _adjustmentSetId = nextSet.id;
+    });
+  }
+
+  Future<void> _applyAdjustment(
+    SetLog nextSet,
+    AutoAdjustment adjustment,
+  ) async {
+    final input = _inputFor(nextSet);
+    input.reps = adjustment.adjusted.reps;
+    // Never copy a target into the actuals of a set that was not performed.
+    final actualReps = nextSet.actualReps;
+    _replaceSet(
+      nextSet.id,
+      (current) => current.copyWith(
+        targetReps: adjustment.adjusted.reps,
+        actualReps: actualReps,
+      ),
+    );
+    try {
+      await ref
+          .read(repositoryProvider)
+          .updateSet(
+            nextSet.id,
+            actualWeight: nextSet.actualWeight,
+            actualReps: actualReps,
+            actualRir: nextSet.actualRir,
+            completed: nextSet.completed,
+            targetReps: adjustment.adjusted.reps,
+          );
+    } catch (error) {
+      debugPrint('Could not apply the live adjustment: $error');
+    }
+    if (!mounted) return;
+    setState(() {
+      _adjustment = adjustment;
+      _adjustmentSetId = nextSet.id;
+    });
+  }
+
+  Future<void> _showAdjustmentSheet() async {
+    final adjustment = _adjustment;
+    final view = _currentView;
+    if (adjustment == null || view == null) return;
+    final decision = await showAdjustmentSheet(
+      context,
+      adjustment: adjustment,
+      exerciseName: view.exercise.name,
+      repMin: view.sessionExercise.repMin,
+      repMax: view.sessionExercise.repMax,
+      nextSetNumber: adjustment.adjusted.setNumber,
+    );
+    if (decision == null) return;
+    if (!mounted) return;
+    if (decision == AdjustmentDecision.accept) {
+      final setId = _adjustmentSetId;
+      final nextSet = setId == null ? null : _setForId(setId);
+      if (nextSet != null) {
+        await _applyAdjustment(nextSet, adjustment);
+        if (!mounted) return;
+        setState(() {
+          _adjustment = null;
+          _adjustmentSetId = null;
+        });
+      } else {
+        setState(() {
+          _adjustment = null;
+          _adjustmentSetId = null;
+        });
+      }
+    } else {
+      await _overrideAdjustment();
+    }
+  }
+
+  Future<void> _overrideAdjustment() async {
+    final adjustment = _adjustment;
+    final setId = _adjustmentSetId;
+    if (adjustment == null || setId == null) return;
+    final set = _setForId(setId);
+    if (set == null) return;
+    final input = _inputFor(set);
+    input.reps = adjustment.original.reps;
+    _replaceSet(
+      setId,
+      (current) => current.copyWith(
+        targetReps: adjustment.original.reps,
+        actualReps: adjustment.original.reps,
+      ),
+    );
+    try {
+      await ref
+          .read(repositoryProvider)
+          .updateSet(
+            setId,
+            actualWeight: input.weight,
+            actualReps: input.reps,
+            actualRir: input.rir,
+            completed: set.completed,
+            targetReps: adjustment.original.reps,
+          );
+    } catch (error) {
+      debugPrint('Could not restore the original target: $error');
+    }
+    if (!mounted) return;
+    setState(() {
+      _adjustment = null;
+      _adjustmentSetId = null;
+    });
+    _showMessage('Keeping the original target.');
+  }
+
+  bool _isAtMaxLoad(EquipmentType equipment, double? weight) {
+    if (weight == null) return false;
+    return _inventory.ladderFor(equipment).nextLoad(weight) == null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rest timer
+  // ---------------------------------------------------------------------------
+
+  void _startRest(
+    int seconds,
+    String exerciseName,
+    int setNumber,
+    int? nextSetId,
+  ) {
+    _restTimer?.cancel();
+    final endsAt = DateTime.now().add(Duration(seconds: seconds));
+    setState(() {
+      _restVisible = true;
+      _restDone = false;
+      _restEndsAt = endsAt;
+      _restTotal = seconds;
+      _restRemaining = seconds;
+      _restExerciseName = exerciseName;
+      _restSetNumber = setNumber;
+      _nextSetId = nextSetId;
+    });
+    if (seconds <= 0) {
+      _endRest(advance: true);
+      return;
+    }
+    _restTimer = Timer.periodic(const Duration(seconds: 1), _tickRest);
+    final generation = ++_restNotificationGeneration;
+    unawaited(_scheduleRestNotification(generation, exerciseName));
+  }
+
+  void _tickRest(Timer timer) {
+    if (!mounted) {
+      timer.cancel();
+      _restTimer = null;
+      return;
+    }
+    final endsAt = _restEndsAt;
+    if (endsAt == null) {
+      timer.cancel();
+      _restTimer = null;
+      return;
+    }
+    final remainingMs = endsAt.difference(DateTime.now()).inMilliseconds;
+    if (remainingMs <= 0) {
+      timer.cancel();
+      _restTimer = null;
+      _restEndsAt = null;
+      setState(() {
+        _restRemaining = 0;
+        _restDone = true;
+      });
+      Haptics.warning();
+      return;
+    }
+    final remaining = (remainingMs / 1000).ceil();
+    if (remaining != _restRemaining) {
+      setState(() => _restRemaining = remaining);
+    }
+  }
+
+  Future<void> _scheduleRestNotification(
+    int generation,
+    String exerciseName,
+  ) async {
+    final settings = ref.read(settingsProvider).value;
+    if (settings != null && !settings.notificationsEnabled) return;
+    if (!_permissionRequested) {
+      _permissionRequested = true;
+      final granted = await _notifications.requestPermission();
+      if (!granted) return;
+    }
+    if (!mounted || generation != _restNotificationGeneration) return;
+    final endsAt = _restEndsAt;
+    if (endsAt == null) return;
+    final remaining = endsAt.difference(DateTime.now());
+    if (remaining <= Duration.zero) return;
+    await _notifications.scheduleRestDone(
+      duration: remaining,
+      exerciseName: exerciseName,
+    );
+    if (!mounted || generation != _restNotificationGeneration) {
+      unawaited(_notifications.cancelRestDone());
+    }
+  }
+
+  void _adjustRest(int seconds) {
+    final endsAt = _restEndsAt;
+    if (_restRemaining <= 0 || endsAt == null) return;
+    Haptics.tap();
+    final adjusted = endsAt.add(Duration(seconds: seconds));
+    final remainingMs = adjusted.difference(DateTime.now()).inMilliseconds;
+    if (remainingMs <= 0) {
+      _skipRest();
+      return;
+    }
+    final remaining = (remainingMs / 1000).ceil();
+    setState(() {
+      _restEndsAt = adjusted;
+      _restRemaining = remaining;
+      _restTotal = _restTotal + (seconds > 0 ? seconds : 0);
+    });
+    final settings = ref.read(settingsProvider).value;
+    if (settings == null || settings.notificationsEnabled) {
+      final generation = ++_restNotificationGeneration;
+      unawaited(_scheduleRestNotification(generation, _restExerciseName));
+    }
+  }
+
+  void _skipRest() {
+    Haptics.light();
+    _endRest(advance: true);
+  }
+
+  void _endRest({required bool advance}) {
+    _restNotificationGeneration++;
+    _restTimer?.cancel();
+    _restTimer = null;
+    _restEndsAt = null;
+    unawaited(_notifications.cancelRestDone());
+    if (!mounted) return;
+    final next = _nextSetId;
+    setState(() {
+      _restVisible = false;
+      _restDone = false;
+      _restTotal = 0;
+      _restRemaining = 0;
+      _restExerciseName = '';
+    });
+    if (!advance) return;
+    if (next != null) {
+      _selectSet(next);
+      return;
+    }
+    final detail = _detail;
+    final first = detail == null ? null : _firstIncomplete(detail);
+    if (first != null) {
+      _selectSet(first.id);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Finish, discard and leave
+  // ---------------------------------------------------------------------------
+
+  Future<void> _confirmFinish() async {
+    if (_finishing || _detail == null) return;
+    final total = _totalSets;
+    final done = _doneSets;
+    if (done == 0) {
+      _showMessage(
+        'Log at least one set before finishing. Use Discard to cancel this '
+        'workout.',
+      );
+      return;
+    }
+    final allDone = total > 0 && done == total;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Finish workout?'),
+        content: Text(
+          allDone
+              ? 'All $total sets are logged. Overload will update your targets '
+                    'for the next session.'
+              : 'You logged $done of $total sets. Exercises without all sets '
+                    'completed keep their current targets. Finish anyway?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(allDone ? 'Finish' : 'Finish anyway'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _finishWorkout();
+  }
+
+  Future<void> _finishWorkout() async {
+    setState(() => _finishing = true);
+    try {
+      if (!await _persistAll()) {
+        setState(() => _finishing = false);
+        _showMessage('Some sets could not be saved. Workout was not finished.');
+        return;
+      }
+      await ref.read(repositoryProvider).finishWorkout(widget.sessionId);
+      ref.read(workoutVersionProvider.notifier).bump();
+      await _notifications.cancelRestDone();
+      if (!mounted) return;
+      _leaveScreen(true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _finishing = false);
+      _showMessage('Could not finish workout: $error');
+    }
+  }
+
+  Future<void> _confirmDiscard() async {
+    if (_finishing) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Discard workout?'),
+        content: const Text(
+          'Every set logged in this workout will be deleted and your targets '
+          'will stay the same.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _finishing = true);
+    try {
+      for (final timer in _saveTimers.values) {
+        timer.cancel();
+      }
+      _saveTimers.clear();
+      await _notifications.cancelRestDone();
+      await ref.read(repositoryProvider).discardWorkout(widget.sessionId);
+      ref.read(workoutVersionProvider.notifier).bump();
+      if (!mounted) return;
+      _leaveScreen(false);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _finishing = false);
+      _showMessage('Could not discard workout: $error');
+    }
+  }
+
+  Future<void> _confirmLeave() async {
+    if (_leaveDialogOpen || _finishing) return;
+    _leaveDialogOpen = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Leave workout?'),
+        content: const Text(
+          'Your logged sets are saved. Overload keeps the workout open on the '
+          'Today screen so you can resume it later.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Stay'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Leave'),
+          ),
+        ],
+      ),
+    );
+    _leaveDialogOpen = false;
+    if (confirmed != true || !mounted) return;
+    if (!await _persistAll()) {
+      _showMessage('Some sets could not be saved. Please try leaving again.');
+      return;
+    }
+    if (!mounted) return;
+    _leaveScreen(false);
+  }
+
+  void _leaveScreen(bool finished) {
+    setState(() => _allowPop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context).pop(finished);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Build
+  // ---------------------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final detail = _detail;
+    return PopScope(
+      canPop: _allowPop || detail == null,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        unawaited(_confirmLeave());
+      },
+      child: Scaffold(
+        appBar: _buildAppBar(theme, detail),
+        body: _buildBody(theme, detail),
+        bottomNavigationBar: _buildBottomBar(theme, detail),
+      ),
+    );
+  }
+
+  PreferredSizeWidget _buildAppBar(ThemeData theme, SessionDetail? detail) {
+    final scheme = theme.colorScheme;
+    final view = _currentView;
+    final set = _currentSet;
+    final rest = _restVisible && detail != null;
+
+    String title;
+    String subtitle;
+    if (rest) {
+      title = 'Resting';
+      subtitle = '$_restExerciseName · set $_restSetNumber logged';
+    } else if (_allDone && !_reviewMode) {
+      title = detail?.routineName ?? 'Workout';
+      subtitle = 'All $_totalSets sets logged';
+    } else if (_reviewMode) {
+      title = 'Review set';
+      subtitle = view == null
+          ? 'Logged set'
+          : '${view.exercise.name} · set ${set?.setNumber ?? '—'}';
+    } else if (view != null && set != null) {
+      final working = view.sets.where((item) => !item.isWarmup).length;
+      title = view.exercise.name;
+      subtitle =
+          'Set ${set.setNumber} of $working · '
+          '${detail?.routineName ?? 'Workout'}';
+    } else {
+      title = detail?.routineName ?? 'Workout';
+      subtitle = 'Workout';
+    }
+
+    return AppBar(
+      leading: IconButton(
+        tooltip: rest
+            ? 'Back to set'
+            : _reviewMode
+            ? 'Back to summary'
+            : 'Leave workout',
+        onPressed: _finishing
+            ? null
+            : () {
+                if (rest) {
+                  _skipRest();
+                } else if (_reviewMode) {
+                  setState(() => _reviewMode = false);
+                } else {
+                  unawaited(_confirmLeave());
+                }
+              },
+        icon: Icon(
+          rest
+              ? PhosphorIconsRegular.caretDown
+              : _reviewMode
+              ? PhosphorIconsRegular.arrowLeft
+              : PhosphorIconsRegular.x,
+        ),
+      ),
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Flexible(
+                child: Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0,
+                  ),
+                ),
+              ),
+              if (detail?.block != null) ...[
+                const SizedBox(width: 6),
+                BlockPill(block: detail?.block, compact: true),
+              ],
+            ],
+          ),
+        ],
+      ),
+      actions: [
+        PopupMenuButton<String>(
+          enabled: !_finishing,
+          icon: const Icon(PhosphorIconsRegular.dotsThreeVertical),
+          tooltip: 'Workout options',
+          onSelected: (value) {
+            switch (value) {
+              case 'overview':
+                unawaited(_showOverview());
+                break;
+              case 'target':
+                unawaited(_showTargetEditor());
+                break;
+              case 'finish':
+                unawaited(_confirmFinish());
+                break;
+              case 'discard':
+                unawaited(_confirmDiscard());
+                break;
+            }
+          },
+          itemBuilder: (context) => [
+            const PopupMenuItem(
+              value: 'overview',
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(PhosphorIconsRegular.listBullets, size: 20),
+                title: Text('Workout overview'),
+              ),
+            ),
+            PopupMenuItem(
+              value: 'target',
+              enabled:
+                  !_restVisible &&
+                  _currentSet != null &&
+                  _currentSet?.completed != true &&
+                  (!_allDone || _reviewMode),
+              child: const ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(PhosphorIconsRegular.slidersHorizontal, size: 20),
+                title: Text('Edit today\'s target'),
+              ),
+            ),
+            const PopupMenuItem(
+              value: 'finish',
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(PhosphorIconsRegular.checkCircle, size: 20),
+                title: Text('Finish workout'),
+              ),
+            ),
+            const PopupMenuItem(
+              value: 'discard',
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(PhosphorIconsRegular.trash, size: 20),
+                title: Text('Discard workout'),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBody(ThemeData theme, SessionDetail? detail) {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null) {
+      return ErrorState(error: _error!, onRetry: _load);
+    }
+    if (detail == null) {
+      return const EmptyState(
+        icon: PhosphorIconsRegular.warningCircle,
+        title: 'Workout not found',
+        message: 'This workout is no longer available.',
+      );
+    }
+    if (_restVisible) {
+      return _buildRestBody(theme, detail);
+    }
+    if (_allDone && !_reviewMode) {
+      return FocusCompletionView(
+        routineName: detail.routineName,
+        done: _doneSets,
+        total: _totalSets,
+        elapsed: _elapsed,
+        volume: _volume,
+        onReview: () => unawaited(_showOverview()),
+      );
+    }
+    final set = _currentSet;
+    final view = _currentView;
+    if (set == null || view == null) {
+      return const EmptyState(
+        icon: PhosphorIconsRegular.listChecks,
+        title: 'No sets in this workout',
+        message: 'This workout does not contain any working sets.',
+      );
+    }
+    return _buildSetBody(theme, view, set);
+  }
+
+  Widget _buildSetBody(ThemeData theme, SessionExerciseView view, SetLog set) {
+    final scheme = theme.colorScheme;
+    final input = _inputFor(set);
+    final lastAsync = ref.watch(lastSetsProvider(view.exercise.id));
+    final last = lastAsync.value ?? const <SetLog>[];
+    final lastTimeLabel = _lastTimeLabel(view.exercise, last);
+    final deltaLabel = _repDeltaLabel(last, set.targetReps);
+    final targetAtMax = _isAtMaxLoad(view.exercise.equipment, set.targetWeight);
+    final targetSummary = loadSummaryFor(
+      view.exercise.equipment,
+      set.targetWeight,
+      set.targetReps,
+      set.targetRir,
+    );
+    final inputSummary = loadSummaryFor(
+      view.exercise.equipment,
+      input.weight,
+      input.reps,
+      input.rir,
+    );
+    final targetDiffers =
+        input.reps != set.targetReps ||
+        input.rir != set.targetRir ||
+        !_sameWeight(input.weight, set.targetWeight);
+    final workingSets = view.sets
+        .where((item) => !item.isWarmup)
+        .toList(growable: false);
+    final detail = _detail;
+    final plateCue =
+        view.exercise.equipment == EquipmentType.barbell &&
+            input.weight != null &&
+            input.weight! > 0
+        ? platesPerSideSummary(_inventory.barbellLadder, input.weight)
+        : null;
+    String? weightStepLabel;
+    if (input.weight != null) {
+      if (view.exercise.equipment == EquipmentType.bodyweight) {
+        weightStepLabel = '±2.5 kg';
+      } else {
+        final next = _inventory
+            .ladderFor(view.exercise.equipment)
+            .nextLoad(input.weight!);
+        if (next != null && next > input.weight!) {
+          weightStepLabel = '±${formatWeight(next - input.weight!)} kg';
+        }
+      }
+    }
+    final targetExplanation = AutoExplanation.decode(
+      view.sessionExercise.whyJson,
+    );
+    final hasWarnings = targetExplanation?.warnings.isNotEmpty ?? false;
+
+    Widget padded(Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: child,
+    );
+
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(0, 6, 0, 26),
+      children: [
+        if (detail != null && detail.exercises.length > 1) ...[
+          _ExerciseStrip(
+            exercises: detail.exercises,
+            currentExerciseId: view.sessionExercise.id,
+            onSelect: (exercise) {
+              final sets = exercise.sets
+                  .where((item) => !item.isWarmup)
+                  .toList();
+              if (sets.isEmpty) return;
+              final next = sets.firstWhere(
+                (item) => !item.completed,
+                orElse: () => sets.last,
+              );
+              _selectSet(next.id);
+            },
+          ),
+          const SizedBox(height: 10),
+        ],
+        padded(
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: FocusProgressRow(
+              done: _doneSets,
+              total: _totalSets,
+              elapsed: _elapsed,
+            ),
+          ),
+        ),
+        if (detail?.block?.isDeload == true) ...[
+          const SizedBox(height: 10),
+          padded(const _DeloadBanner()),
+        ],
+        if (_reviewMode) ...[
+          const SizedBox(height: 10),
+          padded(
+            ReviewBanner(
+              allDone: _allDone,
+              onBack: () => setState(() => _reviewMode = false),
+            ),
+          ),
+        ],
+        if (_adjustment != null && _adjustmentSetId == set.id) ...[
+          const SizedBox(height: 12),
+          padded(
+            AdjustmentBanner(
+              adjustment: _adjustment!,
+              onReview: () => unawaited(_showAdjustmentSheet()),
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        padded(
+          FocusHero(
+            equipment: view.exercise.equipment,
+            weight: set.targetWeight,
+            reps: set.targetReps,
+            rir: set.targetRir,
+            atMaxLoad: targetAtMax,
+            lastTimeLabel: lastTimeLabel,
+            deltaLabel: deltaLabel,
+            plateCue: plateCue,
+            hasWarnings: hasWarnings,
+            onWhy: () => unawaited(_showWhy()),
+            onEditTarget: () => unawaited(_showTargetEditor()),
+          ),
+        ),
+        const SizedBox(height: 10),
+        padded(
+          FocusSetTable(
+            equipment: view.exercise.equipment,
+            sets: workingSets,
+            currentSetId: set.id,
+            currentWeight: input.weight,
+            currentReps: input.reps,
+            currentRir: input.rir,
+            onSelect: (id) => _selectSet(id),
+          ),
+        ),
+        const SizedBox(height: 10),
+        padded(
+          FocusEffortCard(
+            rir: input.rir,
+            targetRir: set.targetRir,
+            onChanged: _setRir,
+          ),
+        ),
+        const SizedBox(height: 10),
+        padded(
+          FocusSteppersCard(
+            equipment: view.exercise.equipment,
+            weightValue: input.weight == null
+                ? '—'
+                : formatWeight(input.weight),
+            onWeightDown: () => _stepWeight(-1),
+            onWeightUp: () => _stepWeight(1),
+            canWeightDown: _canStepWeightDown,
+            canWeightUp: _canStepWeightUp,
+            reps: input.reps,
+            repMin: view.sessionExercise.repMin,
+            repMax: view.sessionExercise.repMax,
+            onRepsDown: () => _stepReps(-1),
+            onRepsUp: () => _stepReps(1),
+            weightStepLabel: weightStepLabel,
+          ),
+        ),
+        const SizedBox(height: 7),
+        padded(
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: PlateBreakdown(
+              exercise: view.exercise,
+              weight: input.weight,
+            ),
+          ),
+        ),
+        if (targetDiffers) ...[
+          const SizedBox(height: 10),
+          padded(
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    PhosphorIconsRegular.notePencil,
+                    size: 16,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      'Logging $inputSummary · prescribed $targetSummary',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        if (view.exercise.notes != null &&
+            view.exercise.notes!.trim().isNotEmpty) ...[
+          const SizedBox(height: 10),
+          padded(
+            Container(
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    PhosphorIconsRegular.note,
+                    size: 16,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      view.exercise.notes!.trim(),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        height: 1.45,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildRestBody(ThemeData theme, SessionDetail detail) {
+    final loggedSetId = _lastLoggedSetId ?? _currentSetId;
+    final loggedSet = loggedSetId == null ? null : _setForId(loggedSetId);
+    final loggedView = loggedSetId == null ? null : _viewForSetId(loggedSetId);
+    final next = _nextSetId == null ? null : _setForId(_nextSetId!);
+    final nextView = _nextSetId == null ? null : _viewForSetId(_nextSetId!);
+    final sameExercise =
+        next != null &&
+        loggedView != null &&
+        next.sessionExerciseId == loggedView.sessionExercise.id;
+
+    final loggedSummary = loggedSet == null || loggedView == null
+        ? 'Set logged'
+        : loadSummaryFor(
+            loggedView.exercise.equipment,
+            loggedSet.actualWeight ?? loggedSet.targetWeight,
+            loggedSet.actualReps ?? loggedSet.targetReps,
+            loggedSet.actualRir ?? loggedSet.targetRir,
+          );
+    final setTotal = loggedView == null
+        ? _restSetNumber
+        : loggedView.sets.where((item) => !item.isWarmup).length;
+    final setDots = loggedView == null
+        ? const <bool>[]
+        : [
+            for (final item in loggedView.sets)
+              if (!item.isWarmup) item.completed,
+          ];
+
+    final title = next == null
+        ? 'That was the last set.'
+        : sameExercise
+        ? 'Breathe. Set ${next.setNumber} is ready.'
+        : 'Breathe. ${nextView!.exercise.name} is next.';
+    final subtitle = _restDone
+        ? 'Rest complete — start when you are ready.'
+        : 'Rest is optional. Start early if you feel ready.';
+    final pendingForNext = next != null && _adjustmentSetId == next.id
+        ? _adjustment
+        : null;
+    final nextSummary = next == null || nextView == null
+        ? null
+        : loadSummaryFor(
+            nextView.exercise.equipment,
+            next.targetWeight,
+            pendingForNext?.adjusted.reps ?? next.targetReps,
+            pendingForNext?.adjusted.rir ?? next.targetRir,
+          );
+    final nextFooter = next == null || nextView == null
+        ? null
+        : '${nextView.exercise.name} · '
+              '${restLabel(nextView.sessionExercise.restSeconds)} rest';
+    final nextLabel = next == null
+        ? null
+        : sameExercise
+        ? 'UP NEXT · SET ${next.setNumber}'
+        : 'UP NEXT · ${nextView!.exercise.name.toUpperCase()}';
+
+    return FocusRestView(
+      exerciseName: _restExerciseName.isEmpty
+          ? (loggedView?.exercise.name ?? 'Exercise')
+          : _restExerciseName,
+      setNumber: _restSetNumber,
+      setTotal: setTotal,
+      loggedSummary: loggedSummary,
+      remaining: _restRemaining,
+      total: _restTotal,
+      done: _restDone,
+      setDots: setDots,
+      title: title,
+      subtitle: subtitle,
+      nextSummary: nextSummary,
+      nextFooter: nextFooter,
+      nextLabel: nextLabel,
+      adjustment: _adjustment,
+      onReviewAdjustment: _adjustment == null
+          ? null
+          : () => unawaited(_showAdjustmentSheet()),
+      onAddTime: () => _adjustRest(30),
+      onSubtractTime: () => _adjustRest(-15),
+      onSkipRest: _skipRest,
+    );
+  }
+
+  Widget? _buildBottomBar(ThemeData theme, SessionDetail? detail) {
+    if (_loading || _error != null || detail == null) return null;
+    if (_restVisible) {
+      final next = _nextSetId == null ? null : _setForId(_nextSetId!);
+      final nextView = _nextSetId == null ? null : _viewForSetId(_nextSetId!);
+      final sameExercise =
+          next != null &&
+          _currentSet != null &&
+          next.sessionExerciseId == _currentSet!.sessionExerciseId;
+      final label = next == null
+          ? (_allDone ? 'View workout summary' : 'Continue workout')
+          : sameExercise
+          ? 'Start set ${next.setNumber} now'
+          : 'Start ${nextView?.exercise.name ?? 'next exercise'}';
+      return _bottomShell(
+        theme,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _finishing ? null : _skipRest,
+                style: _primaryButtonStyle(),
+                icon: const Icon(PhosphorIconsFill.play, size: 22),
+                label: Text(label),
+              ),
+            ),
+            if (_restDone) ...[
+              const SizedBox(height: 7),
+              Text(
+                'Rest complete — start when ready.',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    if (_allDone && !_reviewMode) {
+      return _bottomShell(
+        theme,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _finishing ? null : _confirmFinish,
+                style: _primaryButtonStyle(),
+                icon: _finishing
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(PhosphorIconsRegular.check, size: 22),
+                label: Text(_finishing ? 'Finishing…' : 'Finish workout'),
+              ),
+            ),
+            const SizedBox(height: 7),
+            Text(
+              '$_doneSets sets logged · targets update on finish',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final view = _currentView;
+    final set = _currentSet;
+    if (view == null || set == null) return null;
+    final input = _inputFor(set);
+    final needsWeight =
+        view.exercise.equipment != EquipmentType.bodyweight &&
+        input.weight == null;
+    final isEditing = set.completed;
+    final restSeconds = view.sessionExercise.restSeconds;
+    final label = needsWeight
+        ? 'Set starting weight'
+        : isEditing
+        ? 'Save set changes'
+        : restSeconds > 0
+        ? 'Log set · rest ${restLabel(restSeconds)}'
+        : 'Log set';
+    final targetSummary = loadSummaryFor(
+      view.exercise.equipment,
+      set.targetWeight,
+      set.targetReps,
+      set.targetRir,
+    );
+    final inputSummary = loadSummaryFor(
+      view.exercise.equipment,
+      input.weight,
+      input.reps,
+      input.rir,
+    );
+    final differs =
+        input.reps != set.targetReps ||
+        input.rir != set.targetRir ||
+        !_sameWeight(input.weight, set.targetWeight);
+    final hint = needsWeight
+        ? 'Enter it once — Overload remembers it.'
+        : isEditing
+        ? 'Changes update the saved set. Rest does not restart.'
+        : differs
+        ? 'Logging $inputSummary · prescribed $targetSummary'
+        : null;
+
+    return _bottomShell(
+      theme,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _finishing ? null : () => unawaited(_logCurrentSet()),
+              style: _primaryButtonStyle(),
+              icon: _finishing
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(
+                      isEditing
+                          ? PhosphorIconsRegular.floppyDisk
+                          : needsWeight
+                          ? PhosphorIconsRegular.slidersHorizontal
+                          : PhosphorIconsRegular.check,
+                      size: 22,
+                    ),
+              label: Text(label),
+            ),
+          ),
+          if (hint != null) ...[
+            const SizedBox(height: 7),
+            Text(
+              hint,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _bottomShell(ThemeData theme, {required Widget child}) {
+    return SafeArea(
+      top: false,
+      minimum: EdgeInsets.only(bottom: bottomControlInset(context)),
+      child: Container(
+        decoration: BoxDecoration(color: theme.colorScheme.surface),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+        child: child,
+      ),
+    );
+  }
+
+  ButtonStyle _primaryButtonStyle() {
+    return FilledButton.styleFrom(
+      minimumSize: const Size.fromHeight(52),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      textStyle: const TextStyle(
+        fontFamily: AppTheme.fontFamily,
+        fontSize: 15,
+        fontWeight: FontWeight.w800,
+      ),
+    );
+  }
+
+  bool _sameWeight(double? a, double? b) {
+    if (a == null && b == null) return true;
+    if (a == null || b == null) return false;
+    return (a - b).abs() < 0.001;
+  }
+
+  String? _lastTimeLabel(Exercise exercise, List<SetLog> last) {
+    final working = last
+        .where((set) => set.completed && !set.isWarmup)
+        .toList();
+    if (working.isEmpty) return null;
+    final set = working.first;
+    return 'Last time ${loadSummaryFor(exercise.equipment, set.actualWeight ?? set.targetWeight, set.actualReps ?? set.targetReps, set.actualRir ?? set.targetRir)}';
+  }
+
+  String? _repDeltaLabel(List<SetLog> last, int targetReps) {
+    final working = last
+        .where((set) => set.completed && !set.isWarmup)
+        .toList();
+    if (working.isEmpty) return null;
+    final reps = working.first.actualReps ?? working.first.targetReps;
+    final delta = targetReps - reps;
+    if (delta == 0) return 'same reps';
+    return delta > 0 ? '+$delta rep' : '$delta rep';
+  }
+
+  Future<void> _showWhy() async {
+    final view = _currentView;
+    final set = _currentSet;
+    if (view == null || set == null) return;
+    var explanation = AutoExplanation.decode(view.sessionExercise.whyJson);
+    if (explanation == null) {
+      final progress = ref
+          .read(exerciseProgressProvider(view.exercise.id))
+          .value;
+      explanation = AutoExplanation.decode(progress?.whyJson);
+    }
+    explanation ??= AutoExplanation(
+      headline: loadSummaryFor(
+        view.exercise.equipment,
+        set.targetWeight,
+        set.targetReps,
+        set.targetRir,
+      ),
+      summary:
+          'This is the target Overload wrote for today. Log the set '
+          'honestly and the next target is recalculated from the result.',
+      reasons: [
+        AutoReason(
+          title: 'Rep range',
+          detail:
+              'Your working range is ${view.sessionExercise.repMin}–'
+              '${view.sessionExercise.repMax} reps.',
+        ),
+        AutoReason(
+          title: 'Effort',
+          detail:
+              'RIR ${set.targetRir} means stop with ${set.targetRir} '
+              '${set.targetRir == 1 ? 'rep' : 'reps'} still in reserve.',
+        ),
+        if (_isAtMaxLoad(view.exercise.equipment, set.targetWeight))
+          const AutoReason(
+            title: 'Equipment maximum',
+            detail:
+                'No heavier load is available, so Overload progresses '
+                'reps instead of load.',
+            tone: AutoTone.equipment,
+          ),
+      ],
+      equipmentNote: equipmentNote(view.exercise.equipment),
+    );
+    await showAutoExplanationSheet(
+      context,
+      explanation: explanation,
+      title: view.exercise.name,
+      subtitle:
+          'Set ${set.setNumber} · ${loadSummaryFor(view.exercise.equipment, set.targetWeight, set.targetReps, set.targetRir)}',
+    );
+  }
+
+  Future<void> _showOverview() async {
+    final detail = _detail;
+    if (detail == null) return;
+    Haptics.light();
+    await Navigator.of(context).push<void>(
+      Builder(
+        builder: (sheetContext) {
+          final maxHeight = MediaQuery.sizeOf(sheetContext).height * 0.9;
+          return ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                2,
+                20,
+                24 + bottomControlInset(sheetContext),
+              ),
+              children: [
+                Text(
+                  'Workout overview',
+                  style: Theme.of(
+                    sheetContext,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  '${detail.routineName ?? 'Workout'} · ${formatClock(_elapsed)} · '
+                  '$_doneSets / $_totalSets sets',
+                  style: Theme.of(sheetContext).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(sheetContext).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FocusProgressRow(done: _doneSets, total: _totalSets),
+                const SizedBox(height: 14),
+                for (final exercise in detail.exercises) ...[
+                  _overviewExercise(sheetContext, exercise),
+                  const SizedBox(height: 10),
+                ],
+                const SizedBox(height: 4),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      Navigator.pop(sheetContext);
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (!mounted) return;
+                        unawaited(_confirmFinish());
+                      });
+                    },
+                    style: _primaryButtonStyle(),
+                    icon: const Icon(PhosphorIconsRegular.check, size: 22),
+                    label: const Text('Finish workout'),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ).asAppSheetRoute<void>(),
+    );
+  }
+
+  Widget _overviewExercise(
+    BuildContext sheetContext,
+    SessionExerciseView view,
+  ) {
+    final theme = Theme.of(sheetContext);
+    final scheme = theme.colorScheme;
+    final working = view.sets.where((set) => !set.isWarmup).toList();
+    final done = working.where((set) => set.completed).length;
+    final atMax = _isAtMaxLoad(
+      view.exercise.equipment,
+      working.isEmpty ? null : working.first.targetWeight,
+    );
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 13, 14, 10),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  equipmentIcon(view.exercise.equipment),
+                  size: 19,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      view.exercise.name,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '$done/${working.length} sets · '
+                      '${view.sessionExercise.repMin}–'
+                      '${view.sessionExercise.repMax} reps',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (atMax)
+                InfoPill(
+                  label: 'Max load',
+                  icon: PhosphorIconsRegular.trendUp,
+                  color: scheme.primary,
+                ),
+            ],
+          ),
+          if (view.exercise.notes != null &&
+              view.exercise.notes!.trim().isNotEmpty) ...[
+            const SizedBox(height: 7),
+            Text(
+              view.exercise.notes!.trim(),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                height: 1.35,
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Divider(height: 1, color: scheme.outlineVariant),
+          const SizedBox(height: 5),
+          for (final set in working) ...[
+            _overviewSetRow(sheetContext, view, set),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _overviewSetRow(
+    BuildContext sheetContext,
+    SessionExerciseView view,
+    SetLog set,
+  ) {
+    final theme = Theme.of(sheetContext);
+    final scheme = theme.colorScheme;
+    final current = set.id == _currentSetId;
+    final summary = loadSummaryFor(
+      view.exercise.equipment,
+      set.targetWeight,
+      set.targetReps,
+      set.targetRir,
+    );
+    final actualSummary = set.completed
+        ? loadSummaryFor(
+            view.exercise.equipment,
+            set.actualWeight ?? set.targetWeight,
+            set.actualReps ?? set.targetReps,
+            set.actualRir ?? set.targetRir,
+          )
+        : null;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () {
+        final review = _allDone;
+        Navigator.of(sheetContext).pop();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          _endRest(advance: false);
+          _selectSet(set.id, review: review);
+        });
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
+        child: Row(
+          children: [
+            Container(
+              width: 26,
+              height: 26,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: set.completed
+                    ? scheme.primary
+                    : current
+                    ? scheme.primaryContainer
+                    : scheme.surfaceContainerHighest,
+                shape: BoxShape.circle,
+              ),
+              child: set.completed
+                  ? Icon(
+                      PhosphorIconsBold.check,
+                      size: 14,
+                      color: scheme.onPrimary,
+                    )
+                  : Text(
+                      '${set.setNumber}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: current
+                            ? scheme.onPrimaryContainer
+                            : scheme.onSurfaceVariant,
+                      ),
+                    ),
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    summary,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (actualSummary != null && actualSummary != summary) ...[
+                    const SizedBox(height: 1),
+                    Text(
+                      'Logged $actualSummary',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (set.completed)
+              Icon(
+                PhosphorIconsFill.checkCircle,
+                size: 17,
+                color: scheme.primary,
+              )
+            else if (current)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: scheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  'NEXT',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onPrimaryContainer,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 10,
+                    letterSpacing: 0,
+                  ),
+                ),
+              )
+            else
+              Icon(
+                PhosphorIconsRegular.caretRight,
+                size: 18,
+                color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // __ACTIVE_WORKOUT_END__
+}
+
+class _DeloadBanner extends StatelessWidget {
+  const _DeloadBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: scheme.tertiaryContainer,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            PhosphorIconsRegular.calendarBlank,
+            size: 16,
+            color: scheme.tertiary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Planned deload — same load, rep min, RIR 4, no progression '
+              'this week.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                height: 1.4,
+                fontWeight: FontWeight.w600,
+                color: scheme.onTertiaryContainer,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ExerciseStrip extends StatefulWidget {
+  const _ExerciseStrip({
+    required this.exercises,
+    required this.currentExerciseId,
+    required this.onSelect,
+  });
+
+  final List<SessionExerciseView> exercises;
+  final int currentExerciseId;
+  final ValueChanged<SessionExerciseView> onSelect;
+
+  @override
+  State<_ExerciseStrip> createState() => _ExerciseStripState();
+}
+
+class _ExerciseStripState extends State<_ExerciseStrip> {
+  late final List<GlobalKey> _keys = List<GlobalKey>.generate(
+    widget.exercises.length,
+    (_) => GlobalKey(),
+  );
+
+  int get _selectedIndex => widget.exercises.indexWhere(
+    (exercise) => exercise.sessionExercise.id == widget.currentExerciseId,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToSelected());
+  }
+
+  @override
+  void didUpdateWidget(covariant _ExerciseStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.currentExerciseId != widget.currentExerciseId) {
+      _scrollToSelected();
+    }
+  }
+
+  void _scrollToSelected() {
+    final index = _selectedIndex;
+    if (index < 0) return;
+    final cardContext = _keys[index].currentContext;
+    if (cardContext == null) return;
+    Scrollable.ensureVisible(
+      cardContext,
+      alignment: 0.5,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeInOut,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return SizedBox(
+      height: 52,
+      child: ShaderMask(
+        shaderCallback: (Rect bounds) {
+          return LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [
+              Colors.transparent,
+              scheme.surface,
+              scheme.surface,
+              Colors.transparent,
+            ],
+            stops: [0.0, 0.06, 0.94, 1.0],
+          ).createShader(bounds);
+        },
+        blendMode: BlendMode.dstIn,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          itemCount: widget.exercises.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 7),
+          itemBuilder: (context, index) {
+            final exercise = widget.exercises[index];
+            final current =
+                exercise.sessionExercise.id == widget.currentExerciseId;
+            final working = exercise.sets
+                .where((set) => !set.isWarmup)
+                .toList();
+            final done = working.where((set) => set.completed).length;
+            final allDone = working.isNotEmpty && done == working.length;
+            return Semantics(
+              key: _keys[index],
+              button: true,
+              selected: current,
+              label:
+                  '${exercise.exercise.name}, $done of ${working.length} sets',
+              child: InkWell(
+                onTap: () => widget.onSelect(exercise),
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  width: 122,
+                  padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+                  decoration: BoxDecoration(
+                    color: current ? scheme.primaryContainer : scheme.surface,
+                    border: Border.all(
+                      color: current ? scheme.primary : scheme.outlineVariant,
+                      width: current ? 1.5 : 1,
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            equipmentIcon(exercise.exercise.equipment),
+                            size: 14,
+                            color: current
+                                ? scheme.onPrimaryContainer
+                                : scheme.onSurfaceVariant,
+                          ),
+                          const Spacer(),
+                          if (allDone) ...[
+                            Container(
+                              width: 14,
+                              height: 14,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: scheme.primary,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                PhosphorIconsBold.check,
+                                size: 9,
+                                color: scheme.onPrimary,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Text(
+                            '$done/${working.length}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: current
+                                  ? scheme.onPrimaryContainer
+                                  : scheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        exercise.exercise.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: current
+                              ? scheme.onPrimaryContainer
+                              : scheme.onSurface,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0,
+                          height: 1.2,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}

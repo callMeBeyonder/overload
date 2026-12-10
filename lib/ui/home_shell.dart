@@ -5,7 +5,6 @@ import '../core/phosphor_icons.dart';
 
 import '../core/haptics.dart';
 import '../state/providers.dart';
-import 'history_screen.dart';
 import 'widgets/app_sheet.dart';
 import 'progress_screen.dart';
 import 'routines_screen.dart';
@@ -30,7 +29,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   /// One controller per tab so a second tap on the current tab can scroll it
   /// back to the top.
   late final List<ScrollController> _tabControllers =
-      List<ScrollController>.generate(5, (_) => ScrollController());
+      List<ScrollController>.generate(4, (_) => ScrollController());
 
   @override
   void initState() {
@@ -131,7 +130,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   void _prewarmTabs() {
     var next = 1;
     void step() {
-      if (!mounted || next >= 5) return;
+      if (!mounted || next >= 4) return;
       setState(() => _visited.add(next));
       next++;
       Future<void>.delayed(const Duration(milliseconds: 150), () {
@@ -152,7 +151,6 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       0 => TodayScreen(onManageRoutines: () => _select(1)),
       1 => const RoutinesScreen(),
       2 => const ProgressScreen(),
-      3 => const HistoryScreen(),
       _ => const SettingsScreen(),
     };
     return PrimaryScrollController(
@@ -174,7 +172,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       child: Scaffold(
         body: IndexedStack(
           index: _index,
-          children: [for (var index = 0; index < 5; index++) _screenAt(index)],
+          children: [for (var index = 0; index < 4; index++) _screenAt(index)],
         ),
         // Docked hairline bar: full width, 1px top border, and the scaffold
         // reserves its height so content never slides underneath it.
@@ -205,11 +203,6 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   icon: Icon(PhosphorIconsRegular.chartLineUp),
                   selectedIcon: Icon(PhosphorIconsFill.chartLineUp),
                   label: 'Progress',
-                ),
-                NavigationDestination(
-                  icon: Icon(PhosphorIconsRegular.clockCounterClockwise),
-                  selectedIcon: Icon(PhosphorIconsFill.clockCounterClockwise),
-                  label: 'History',
                 ),
                 NavigationDestination(
                   icon: Icon(PhosphorIconsRegular.gear),

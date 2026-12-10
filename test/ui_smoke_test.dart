@@ -84,11 +84,18 @@ void main() {
     expect(playSize.width, greaterThanOrEqualTo(44));
     expect(playSize.height, greaterThanOrEqualTo(44));
 
-    for (final tab in ['Progress', 'History', 'Settings']) {
+    for (final tab in ['Progress', 'Settings']) {
       await tester.tap(_navLabel(tab));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }
+
+    // History lives behind the Progress tab's segment now.
+    await tester.tap(_navLabel('Progress'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('History'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('main tabs survive 1.3x system text', (tester) async {
@@ -117,10 +124,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    for (final tab in ['Routines', 'Progress', 'History', 'Settings']) {
+    for (final tab in ['Routines', 'Progress', 'Settings']) {
       await tester.tap(_navLabel(tab));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }
+
+    // History lives behind the Progress tab's segment now.
+    await tester.tap(_navLabel('Progress'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('History'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 }

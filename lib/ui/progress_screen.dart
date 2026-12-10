@@ -13,6 +13,7 @@ import '../domain/equipment.dart';
 import '../domain/models.dart';
 import '../domain/training_block.dart';
 import '../state/providers.dart';
+import 'history_screen.dart';
 import 'session_detail_screen.dart';
 import 'widgets/auto_explanation_sheet.dart';
 import 'widgets/block_pill.dart';
@@ -115,6 +116,7 @@ class ProgressScreen extends ConsumerStatefulWidget {
 class _ProgressScreenState extends ConsumerState<ProgressScreen> {
   int? _exerciseId;
   _ProgressMetric? _metric;
+  bool _showHistory = false;
 
   @override
   void initState() {
@@ -160,222 +162,255 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
         EquipmentInventory.defaultInventory;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Progress')),
-      body: tracked.when(
-        loading: () => ListView(
-          padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
-          children: [
-            Container(
-              height: 76,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainer,
-                borderRadius: BorderRadius.circular(22),
-              ),
+      appBar: AppBar(
+        title: const Text('Progress'),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(52),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            child: SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'progress', label: Text('Progress')),
+                ButtonSegment(value: 'history', label: Text('History')),
+              ],
+              selected: {_showHistory ? 'history' : 'progress'},
+              onSelectionChanged: (selection) {
+                Haptics.tap();
+                setState(() => _showHistory = selection.first == 'history');
+              },
+              showSelectedIcon: false,
             ),
-            const SizedBox(height: 12),
-            Container(
-              height: 220,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainer,
-                borderRadius: BorderRadius.circular(22),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: Container(
+          ),
+        ),
+      ),
+      body: _showHistory
+          ? const HistoryBody()
+          : tracked.when(
+              loading: () => ListView(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+                children: [
+                  Container(
                     height: 76,
                     decoration: BoxDecoration(
                       color: Theme.of(context).colorScheme.surfaceContainer,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(22),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Container(
-                    height: 76,
+                  const SizedBox(height: 12),
+                  Container(
+                    height: 220,
                     decoration: BoxDecoration(
                       color: Theme.of(context).colorScheme.surfaceContainer,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(22),
                     ),
                   ),
-                ),
-              ],
-            ),
-          ],
-        ),
-        error: (error, _) => ErrorState(
-          error: error,
-          onRetry: () => ref.invalidate(trackedExercisesProvider),
-        ),
-        data: (items) {
-          if (items.isEmpty) {
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
-              children: [
-                Stack(
-                  children: [
-                    Positioned.fill(
-                      child: CustomPaint(
-                        painter: _GhostCurvePainter(
-                          Theme.of(context).colorScheme.primary,
-                        ),
-                      ),
-                    ),
-                    const EmptyState(
-                      icon: PhosphorIconsRegular.chartLine,
-                      title: 'No progress yet',
-                      message:
-                          'Finish a workout and this tab will chart your '
-                          'estimated 1RM, top weight, volume and reps over '
-                          'time.',
-                    ),
-                  ],
-                ),
-              ],
-            );
-          }
-
-          final exercise = _selectExercise(items);
-          final history = ref.watch(exerciseHistoryProvider(exercise.id));
-          final effective = ref.watch(effectiveTargetProvider(exercise.id));
-          final records = ref.watch(personalRecordsProvider(exercise.id));
-          final defaultMetric = exercise.equipment == EquipmentType.bodyweight
-              ? _ProgressMetric.totalReps
-              : _ProgressMetric.estimated1Rm;
-          final metric = _metric ?? defaultMetric;
-
-          return RefreshIndicator(
-            onRefresh: () {
-              Haptics.medium();
-              return _refresh(exercise.id);
-            },
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
-              children: [
-                _ExerciseSelector(
-                  exercises: items,
-                  selectedId: exercise.id,
-                  onChanged: (id) {
-                    if (id == null || id == exercise.id) return;
-                    setState(() {
-                      _exerciseId = id;
-                      _metric = null;
-                    });
-                  },
-                ),
-                const SizedBox(height: 12),
-                _TargetCard(
-                  exercise: exercise,
-                  preview: effective.value,
-                  block: block,
-                  inventory: inventory,
-                ),
-                if (block != null) ...[
-                  const SizedBox(height: 8),
-                  _BlockLine(block: block),
-                ],
-                const SizedBox(height: 14),
-                history.when(
-                  loading: () => Column(
+                  const SizedBox(height: 12),
+                  Row(
                     children: [
-                      Container(
-                        height: 300,
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.surfaceContainer,
-                          borderRadius: BorderRadius.circular(22),
+                      Expanded(
+                        child: Container(
+                          height: 76,
+                          decoration: BoxDecoration(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.surfaceContainer,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 14),
-                      Row(
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Container(
+                          height: 76,
+                          decoration: BoxDecoration(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.surfaceContainer,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              error: (error, _) => ErrorState(
+                error: error,
+                onRetry: () => ref.invalidate(trackedExercisesProvider),
+              ),
+              data: (items) {
+                if (items.isEmpty) {
+                  return ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+                    children: [
+                      Stack(
                         children: [
-                          Expanded(
-                            child: Container(
-                              height: 76,
-                              decoration: BoxDecoration(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.surfaceContainer,
-                                borderRadius: BorderRadius.circular(16),
+                          Positioned.fill(
+                            child: CustomPaint(
+                              painter: _GhostCurvePainter(
+                                Theme.of(context).colorScheme.primary,
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Container(
-                              height: 76,
-                              decoration: BoxDecoration(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.surfaceContainer,
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                            ),
+                          const EmptyState(
+                            icon: PhosphorIconsRegular.chartLine,
+                            title: 'No progress yet',
+                            message:
+                                'Finish a workout and this tab will chart your '
+                                'estimated 1RM, top weight, volume and reps over '
+                                'time.',
                           ),
                         ],
                       ),
                     ],
-                  ),
-                  error: (error, _) => Card(
-                    child: ErrorState(
-                      error: error,
-                      onRetry: () =>
-                          ref.invalidate(exerciseHistoryProvider(exercise.id)),
-                    ),
-                  ),
-                  data: (data) {
-                    if (data.isEmpty) {
-                      return Card(
-                        child: Stack(
+                  );
+                }
+
+                final exercise = _selectExercise(items);
+                final history = ref.watch(exerciseHistoryProvider(exercise.id));
+                final effective = ref.watch(
+                  effectiveTargetProvider(exercise.id),
+                );
+                final records = ref.watch(personalRecordsProvider(exercise.id));
+                final defaultMetric =
+                    exercise.equipment == EquipmentType.bodyweight
+                    ? _ProgressMetric.totalReps
+                    : _ProgressMetric.estimated1Rm;
+                final metric = _metric ?? defaultMetric;
+
+                return RefreshIndicator(
+                  onRefresh: () {
+                    Haptics.medium();
+                    return _refresh(exercise.id);
+                  },
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+                    children: [
+                      _ExerciseSelector(
+                        exercises: items,
+                        selectedId: exercise.id,
+                        onChanged: (id) {
+                          if (id == null || id == exercise.id) return;
+                          setState(() {
+                            _exerciseId = id;
+                            _metric = null;
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      _TargetCard(
+                        exercise: exercise,
+                        preview: effective.value,
+                        block: block,
+                        inventory: inventory,
+                      ),
+                      if (block != null) ...[
+                        const SizedBox(height: 8),
+                        _BlockLine(block: block),
+                      ],
+                      const SizedBox(height: 14),
+                      history.when(
+                        loading: () => Column(
                           children: [
-                            Positioned.fill(
-                              child: CustomPaint(
-                                painter: _GhostCurvePainter(
-                                  Theme.of(context).colorScheme.primary,
-                                ),
+                            Container(
+                              height: 300,
+                              decoration: BoxDecoration(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.surfaceContainer,
+                                borderRadius: BorderRadius.circular(22),
                               ),
                             ),
-                            const EmptyState(
-                              icon: PhosphorIconsRegular.chartBarHorizontal,
-                              title: 'No completed sessions',
-                              message:
-                                  'Complete this exercise in a workout to '
-                                  'start the trend line.',
+                            const SizedBox(height: 14),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Container(
+                                    height: 76,
+                                    decoration: BoxDecoration(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.surfaceContainer,
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Container(
+                                    height: 76,
+                                    decoration: BoxDecoration(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.surfaceContainer,
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
-                      );
-                    }
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _TrendCard(
-                          metric: metric,
-                          points: data,
-                          onMetricChanged: (value) =>
-                              setState(() => _metric = value),
+                        error: (error, _) => Card(
+                          child: ErrorState(
+                            error: error,
+                            onRetry: () => ref.invalidate(
+                              exerciseHistoryProvider(exercise.id),
+                            ),
+                          ),
                         ),
-                        const SizedBox(height: 14),
-                        _RecordsCard(
-                          records: records.value,
-                          equipment: exercise.equipment,
-                        ),
-                        const SizedBox(height: 14),
-                        _RecentSessionsCard(
-                          points: data.reversed.take(6).toList(),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ],
+                        data: (data) {
+                          if (data.isEmpty) {
+                            return Card(
+                              child: Stack(
+                                children: [
+                                  Positioned.fill(
+                                    child: CustomPaint(
+                                      painter: _GhostCurvePainter(
+                                        Theme.of(context).colorScheme.primary,
+                                      ),
+                                    ),
+                                  ),
+                                  const EmptyState(
+                                    icon:
+                                        PhosphorIconsRegular.chartBarHorizontal,
+                                    title: 'No completed sessions',
+                                    message:
+                                        'Complete this exercise in a workout to '
+                                        'start the trend line.',
+                                  ),
+                                ],
+                              ),
+                            );
+                          }
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _TrendCard(
+                                metric: metric,
+                                points: data,
+                                onMetricChanged: (value) =>
+                                    setState(() => _metric = value),
+                              ),
+                              const SizedBox(height: 14),
+                              _RecordsCard(
+                                records: records.value,
+                                equipment: exercise.equipment,
+                              ),
+                              const SizedBox(height: 14),
+                              _RecentSessionsCard(
+                                points: data.reversed.take(6).toList(),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
-          );
-        },
-      ),
     );
   }
 }

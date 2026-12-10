@@ -11,14 +11,28 @@ import 'widgets/bottom_insets.dart';
 import 'widgets/common.dart';
 import 'widgets/focus_controls.dart';
 
-class HistoryScreen extends ConsumerStatefulWidget {
+class HistoryScreen extends StatelessWidget {
   const HistoryScreen({super.key});
 
   @override
-  ConsumerState<HistoryScreen> createState() => _HistoryScreenState();
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('History')),
+      body: const HistoryBody(),
+    );
+  }
 }
 
-class _HistoryScreenState extends ConsumerState<HistoryScreen> {
+/// The history list without its own AppBar, so the Progress tab can host
+/// it behind its Progress | History segment.
+class HistoryBody extends ConsumerStatefulWidget {
+  const HistoryBody({super.key});
+
+  @override
+  ConsumerState<HistoryBody> createState() => _HistoryBodyState();
+}
+
+class _HistoryBodyState extends ConsumerState<HistoryBody> {
   final List<WorkoutSummary> _older = [];
   bool _loadingMore = false;
   bool _loadAttempted = false;
@@ -65,126 +79,121 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     final sessions = [...firstPage, ..._older];
     final hasMore = _loadAttempted ? _hasMore : firstPage.length >= 60;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('History')),
-      body: history.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => ErrorState(
-          error: error,
-          onRetry: () => ref.invalidate(historyProvider),
-        ),
-        data: (_) {
-          if (sessions.isEmpty) {
-            return ListView(
-              padding: EdgeInsets.only(
-                left: 16,
-                right: 16,
-                top: 6,
-                bottom: BottomPadding.of(context, minimum: 28),
+    return history.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, _) => ErrorState(
+        error: error,
+        onRetry: () => ref.invalidate(historyProvider),
+      ),
+      data: (_) {
+        if (sessions.isEmpty) {
+          return ListView(
+            padding: EdgeInsets.only(
+              left: 16,
+              right: 16,
+              top: 6,
+              bottom: BottomPadding.of(context, minimum: 28),
+            ),
+            children: const [
+              EmptyState(
+                icon: PhosphorIconsRegular.clockCounterClockwise,
+                title: 'No completed workouts yet',
+                message:
+                    'Finish a workout from the Today screen and it will show '
+                    'up here with all of its sets.',
               ),
-              children: const [
-                EmptyState(
-                  icon: PhosphorIconsRegular.clockCounterClockwise,
-                  title: 'No completed workouts yet',
-                  message:
-                      'Finish a workout from the Today screen and it will show '
-                      'up here with all of its sets.',
-                ),
-              ],
-            );
-          }
+            ],
+          );
+        }
 
-          final groups = <String, List<WorkoutSummary>>{};
-          for (final session in sessions) {
-            groups
-                .putIfAbsent(formatMonth(session.date), () => [])
-                .add(session);
-          }
+        final groups = <String, List<WorkoutSummary>>{};
+        for (final session in sessions) {
+          groups.putIfAbsent(formatMonth(session.date), () => []).add(session);
+        }
 
-          return RefreshIndicator(
-            onRefresh: () async {
-              Haptics.medium();
-              _resetPages();
-              ref.invalidate(historyProvider);
-              await ref.read(historyProvider.future);
-            },
-            child: CustomScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: [
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-                  sliver: SliverToBoxAdapter(
-                    child: _HistorySummaryCard(sessions: sessions),
-                  ),
+        return RefreshIndicator(
+          onRefresh: () async {
+            Haptics.medium();
+            _resetPages();
+            ref.invalidate(historyProvider);
+            await ref.read(historyProvider.future);
+          },
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                sliver: SliverToBoxAdapter(
+                  child: _HistorySummaryCard(sessions: sessions),
                 ),
-                for (final entry in groups.entries) ...[
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: SectionHeader(title: entry.key),
-                    ),
-                  ),
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    sliver: SliverList.builder(
-                      itemCount: entry.value.length,
-                      itemBuilder: (context, i) => Padding(
-                        padding: EdgeInsets.only(
-                          bottom: i < entry.value.length - 1 ? 8 : 0,
-                        ),
-                        child: _HistoryTile(summary: entry.value[i]),
-                      ),
-                    ),
-                  ),
-                ],
-                if (hasMore)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: Center(
-                        child: OutlinedButton.icon(
-                          onPressed: _loadingMore
-                              ? null
-                              : () => _loadMore(sessions),
-                          icon: _loadingMore
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(
-                                  PhosphorIconsRegular.clockCounterClockwise,
-                                ),
-                          label: Text(
-                            _loadingMore ? 'Loading…' : 'Load older workouts',
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+              ),
+              for (final entry in groups.entries) ...[
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      18,
-                      16,
-                      BottomPadding.of(context, minimum: 28),
-                    ),
-                    child: Text(
-                      'History is stored only on this phone. Nothing is uploaded.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: SectionHeader(title: entry.key),
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  sliver: SliverList.builder(
+                    itemCount: entry.value.length,
+                    itemBuilder: (context, i) => Padding(
+                      padding: EdgeInsets.only(
+                        bottom: i < entry.value.length - 1 ? 8 : 0,
                       ),
+                      child: _HistoryTile(summary: entry.value[i]),
                     ),
                   ),
                 ),
               ],
-            ),
-          );
-        },
-      ),
+              if (hasMore)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Center(
+                      child: OutlinedButton.icon(
+                        onPressed: _loadingMore
+                            ? null
+                            : () => _loadMore(sessions),
+                        icon: _loadingMore
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(
+                                PhosphorIconsRegular.clockCounterClockwise,
+                              ),
+                        label: Text(
+                          _loadingMore ? 'Loading…' : 'Load older workouts',
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    18,
+                    16,
+                    BottomPadding.of(context, minimum: 28),
+                  ),
+                  child: Text(
+                    'History is stored only on this phone. Nothing is uploaded.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

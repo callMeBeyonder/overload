@@ -275,6 +275,9 @@ class RirSelector extends StatelessWidget {
                   borderRadius: radius,
                 ),
                 child: Stack(
+                  // Center the numeral/dot column in the cell; without this
+                  // the unpositioned Column hugs the left edge.
+                  alignment: Alignment.center,
                   children: [
                     Column(
                       mainAxisAlignment: MainAxisAlignment.center,

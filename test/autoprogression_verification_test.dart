@@ -3,7 +3,6 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:overload/data/database.dart';
 import 'package:overload/data/repository.dart';
-import 'package:overload/domain/equipment.dart';
 import 'package:overload/domain/models.dart';
 
 typedef _Fixture = ({int exerciseId, int routineId});

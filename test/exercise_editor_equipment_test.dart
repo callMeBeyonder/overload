@@ -37,7 +37,13 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [databaseProvider.overrideWithValue(db)],
-        child: MaterialApp(home: ExerciseEditorScreen(exercise: exercise)),
+        child: MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: child!,
+          ),
+          home: ExerciseEditorScreen(exercise: exercise),
+        ),
       ),
     );
     await tester.pumpAndSettle();

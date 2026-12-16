@@ -1,5 +1,6 @@
 import 'dart:ui' show Color;
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
@@ -19,6 +20,38 @@ class NotificationService {
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
+
+  final AudioPlayer _restSoundPlayer = AudioPlayer();
+
+  /// Plays the in-app triple beep when a rest timer ends with the app in
+  /// the foreground (the scheduled notification covers the locked/background
+  /// case). Failures are swallowed: a missing audio path must never break
+  /// the rest flow — the haptic cue still fires.
+  Future<void> playRestDoneSound() async {
+    try {
+      await _applyAlarmAudioContext();
+      await _restSoundPlayer.stop();
+      await _restSoundPlayer.play(AssetSource('sounds/rest_done.wav'));
+    } catch (error) {
+      debugPrint('Could not play rest-done sound: $error');
+    }
+  }
+
+  /// Routes the beep through Android's alarm stream: it follows the alarm
+  /// volume (not media/ringtone) and cuts through silent mode, like a
+  /// timer should. Transient focus ducks other audio briefly and lets it
+  /// resume afterwards.
+  Future<void> _applyAlarmAudioContext() {
+    return _restSoundPlayer.setAudioContext(
+      AudioContext(
+        android: AudioContextAndroid(
+          usageType: AndroidUsageType.alarm,
+          contentType: AndroidContentType.sonification,
+          audioFocus: AndroidAudioFocus.gainTransient,
+        ),
+      ),
+    );
+  }
 
   bool _initialized = false;
   Future<void>? _initializing;
@@ -89,6 +122,14 @@ class NotificationService {
         onDidReceiveNotificationResponse: _handleNotificationResponse,
       );
       _initialized = true;
+      // Preload the rest-done beep so the first expiry plays instantly
+      // instead of after an asset-load hitch.
+      try {
+        await _applyAlarmAudioContext();
+        await _restSoundPlayer.setSource(AssetSource('sounds/rest_done.wav'));
+      } catch (error) {
+        debugPrint('Could not preload rest-done sound: $error');
+      }
       try {
         final launchDetails = await _plugin.getNotificationAppLaunchDetails();
         final response = launchDetails?.notificationResponse;

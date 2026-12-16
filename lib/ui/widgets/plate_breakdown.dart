@@ -15,10 +15,16 @@ class PlateBreakdown extends ConsumerWidget {
     super.key,
     required this.exercise,
     required this.weight,
+    this.compact = false,
   });
 
   final Exercise exercise;
   final double? weight;
+
+  /// Logger mode: short sleeve schematic with a one-line per-side summary
+  /// instead of the tall sleeve + chip wrap, reclaiming ~40px above the
+  /// fold. The plate calculator keeps the full-size treatment.
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -136,13 +142,31 @@ class PlateBreakdown extends ConsumerWidget {
             color: theme.colorScheme.onSurfaceVariant,
           );
         }
+        if (compact) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _BarbellSleeveVisual(plates: plates, height: 42),
+              const SizedBox(height: 6),
+              Text(
+                '${plates.map(formatWeight).join(' + ')} KG PER SIDE',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.7,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          );
+        }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _BarbellSleeveVisual(plates: plates),
             const SizedBox(height: 10),
             Text(
-              'Per side',
+              'PER SIDE (BAR IGNORED)',
               style: theme.textTheme.labelSmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
                 fontWeight: FontWeight.w700,
@@ -231,6 +255,7 @@ class PlateChip extends StatelessWidget {
         formatWeight(weight),
         textAlign: TextAlign.center,
         style: TextStyle(
+          fontFamily: AppTheme.monoFontFamily,
           color: foreground,
           fontSize: 12,
           fontWeight: FontWeight.w800,
@@ -244,16 +269,17 @@ class PlateChip extends StatelessWidget {
 /// Horizontal barbell sleeve: a metallic bar with colour-coded,
 /// proportionally sized plate rectangles mirrored on each side.
 class _BarbellSleeveVisual extends StatelessWidget {
-  const _BarbellSleeveVisual({required this.plates});
+  const _BarbellSleeveVisual({required this.plates, this.height = 64});
 
   final List<double> plates;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = theme.extension<OverloadTokens>() ?? OverloadTokens.light;
     return SizedBox(
-      height: 64,
+      height: height,
       width: double.infinity,
       child: CustomPaint(
         painter: _BarbellSleevePainter(
@@ -329,7 +355,10 @@ class _BarbellSleevePainter extends CustomPainter {
       widths = widths.map((w) => math.max(3.0, w * scale)).toList();
     }
 
-    double plateHeight(double plate) => 22 + 34 * (math.sqrt(plate) / sqrtMax);
+    // Proportional to the canvas so compact sleeves (42px) scale their
+    // plates down instead of clipping: tallest plate ≈ 92% of height.
+    double plateHeight(double plate) =>
+        size.height * (0.36 + 0.56 * (math.sqrt(plate) / sqrtMax));
 
     void drawPlate(double x, double width, double plate) {
       final height = plateHeight(plate);

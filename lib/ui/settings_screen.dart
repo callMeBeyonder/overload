@@ -13,6 +13,7 @@ import 'exercise_library_screen.dart';
 import 'plate_calculator_screen.dart';
 import 'widgets/block_pill.dart';
 import 'widgets/common.dart';
+import 'widgets/tactile.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -47,252 +48,283 @@ class SettingsScreen extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
-      body: settings.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => ErrorState(
-          error: error,
-          onRetry: () => ref.invalidate(settingsProvider),
-        ),
-        data: (state) {
-          final controller = ref.read(settingsProvider.notifier);
-          final inventory = state.inventory;
-          final restOptions = <int>{60, 90, 120, 150, 180}
-            ..add(state.defaultRestSeconds);
-          final sortedRestOptions = restOptions.toList()..sort();
-          final pairCount = inventory.plates.values.fold<int>(
-            0,
-            (sum, count) => sum + (count ~/ 2),
-          );
+      body: SafeArea(
+        bottom: false,
+        child: settings.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, _) => ErrorState(
+            error: error,
+            onRetry: () => ref.invalidate(settingsProvider),
+          ),
+          data: (state) {
+            final controller = ref.read(settingsProvider.notifier);
+            final inventory = state.inventory;
+            final restOptions = <int>{60, 90, 120, 150, 180}
+              ..add(state.defaultRestSeconds);
+            final sortedRestOptions = restOptions.toList()..sort();
+            final pairCount = inventory.plates.values.fold<int>(
+              0,
+              (sum, count) => sum + (count ~/ 2),
+            );
 
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
-            children: [
-              const SectionHeader(title: 'Appearance'),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Theme',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+              children: [
+                const ScreenHeader(
+                  kicker: 'Hardware & preferences',
+                  title: 'Settings',
+                ),
+                const SectionHeader(title: 'Appearance'),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Theme',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Follow the phone, or keep Overload light or dark.',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                        const SizedBox(height: 4),
+                        Text(
+                          'Follow the phone, or keep Overload light or dark.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      _Segmented<ThemeMode>(
-                        selected: state.themeMode,
-                        options: [
-                          for (final mode in ThemeMode.values)
-                            _SegmentOption(
-                              value: mode,
-                              label: _themeLabel(mode),
-                              icon: _themeIcon(mode),
-                            ),
-                        ],
-                        onChanged: controller.setThemeMode,
-                      ),
-                    ],
+                        const SizedBox(height: 12),
+                        _Segmented<ThemeMode>(
+                          selected: state.themeMode,
+                          options: [
+                            for (final mode in ThemeMode.values)
+                              _SegmentOption(
+                                value: mode,
+                                label: _themeLabel(mode),
+                                icon: _themeIcon(mode),
+                              ),
+                          ],
+                          onChanged: controller.setThemeMode,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SectionHeader(title: 'Workout defaults'),
-              Card(
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Default rest',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Used as the starting rest for new exercises and '
-                            'routines.',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          _Segmented<int>(
-                            selected: state.defaultRestSeconds,
-                            options: [
-                              for (final seconds in sortedRestOptions)
-                                _SegmentOption(
-                                  value: seconds,
-                                  label: restLabel(seconds),
-                                ),
-                            ],
-                            onChanged: controller.setDefaultRestSeconds,
-                          ),
-                        ],
-                      ),
-                    ),
-                    Divider(height: 1, color: theme.colorScheme.outlineVariant),
-                    SwitchListTile(
-                      value: state.notificationsEnabled,
-                      onChanged: (value) =>
-                          _setNotifications(context, ref, value),
-                      secondary: const Icon(PhosphorIconsRegular.bell),
-                      title: const Text('Rest notifications'),
-                      subtitle: const Text(
-                        'Notify you when the rest timer finishes, even when '
-                        'the phone is locked.',
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 4,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SectionHeader(title: 'Health Connect'),
-              const _HealthConnectCard(),
-              const SectionHeader(title: 'Training block'),
-              const _TrainingBlockCard(),
-              const SectionHeader(title: 'Gym'),
-              Card(
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: const Icon(PhosphorIconsRegular.barbell),
-                      title: const Text('Equipment'),
-                      subtitle: Text(
-                        'Barbell up to ${formatWeight(inventory.barbellLadder.maxLoad)} kg '
-                        'of plates · $pairCount pairs · '
-                        '${inventory.dumbbells.length} dumbbell sizes',
-                      ),
-                      trailing: Icon(
-                        PhosphorIconsRegular.caretRight,
-                        size: 20,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const EquipmentScreen(),
-                        ),
-                      ),
-                    ),
-                    Divider(height: 1, color: theme.colorScheme.outlineVariant),
-                    ListTile(
-                      leading: const Icon(PhosphorIconsRegular.bookOpen),
-                      title: const Text('Exercise library'),
-                      subtitle: const Text(
-                        'Edit exercises, starting weights and archived items',
-                      ),
-                      trailing: Icon(
-                        PhosphorIconsRegular.caretRight,
-                        size: 20,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const ExerciseLibraryScreen(),
-                        ),
-                      ),
-                    ),
-                    Divider(height: 1, color: theme.colorScheme.outlineVariant),
-                    ListTile(
-                      leading: const Icon(PhosphorIconsRegular.calculator),
-                      title: const Text('Plate calculator'),
-                      subtitle: const Text(
-                        'Find the plates for any loadable weight',
-                      ),
-                      trailing: Icon(
-                        PhosphorIconsRegular.caretRight,
-                        size: 20,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const PlateCalculatorScreen(),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SectionHeader(title: 'About'),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
+                const SectionHeader(title: 'Workout defaults'),
+                Card(
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 46,
-                            height: 46,
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.primary,
-                              borderRadius: BorderRadius.circular(16),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Default rest',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                            child: Icon(
-                              PhosphorIconsFill.lightning,
-                              color: theme.colorScheme.onPrimary,
+                            const SizedBox(height: 4),
+                            Text(
+                              'Used as the starting rest for new exercises and '
+                              'routines.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Overload',
-                                  style: theme.textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.w800,
+                            const SizedBox(height: 12),
+                            _Segmented<int>(
+                              selected: state.defaultRestSeconds,
+                              options: [
+                                for (final seconds in sortedRestOptions)
+                                  _SegmentOption(
+                                    value: seconds,
+                                    label: restLabel(seconds),
                                   ),
-                                ),
-                                const _VersionIndicator(),
                               ],
+                              onChanged: controller.setDefaultRestSeconds,
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        'Everything stays on this phone. No account, no cloud '
-                        'and no manual target entry — your logged sets decide '
-                        'the next load. Barbell weights are plates only; the '
-                        'bar weight is ignored.',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          height: 1.5,
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      Text(
-                        'Equipment: flat bench, squat rack and pull-up/dip '
-                        'station.',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
+                      Divider(
+                        height: 1,
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                      SwitchListTile(
+                        value: state.notificationsEnabled,
+                        onChanged: (value) =>
+                            _setNotifications(context, ref, value),
+                        secondary: const Icon(PhosphorIconsRegular.bell),
+                        title: const Text('Rest notifications'),
+                        subtitle: const Text(
+                          'Notify you when the rest timer finishes, even when '
+                          'the phone is locked.',
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 4,
                         ),
                       ),
                     ],
                   ),
                 ),
-              ),
-            ],
-          );
-        },
+                const SectionHeader(title: 'Health Connect'),
+                const _HealthConnectCard(),
+                const SectionHeader(title: 'Training block'),
+                const _TrainingBlockCard(),
+                const SectionHeader(title: 'Gym'),
+                Card(
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(PhosphorIconsRegular.barbell),
+                        title: const Text('Equipment'),
+                        subtitle: Text(
+                          'Barbell up to ${formatWeight(inventory.barbellLadder.maxLoad)} kg '
+                          'of plates · $pairCount pairs · '
+                          '${inventory.dumbbells.length} dumbbell sizes',
+                        ),
+                        trailing: Icon(
+                          PhosphorIconsRegular.caretRight,
+                          size: 20,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const EquipmentScreen(),
+                          ),
+                        ),
+                      ),
+                      Divider(
+                        height: 1,
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                      ListTile(
+                        leading: const Icon(PhosphorIconsRegular.bookOpen),
+                        title: const Text('Exercise library'),
+                        subtitle: const Text(
+                          'Edit exercises, starting weights and archived items',
+                        ),
+                        trailing: Icon(
+                          PhosphorIconsRegular.caretRight,
+                          size: 20,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const ExerciseLibraryScreen(),
+                          ),
+                        ),
+                      ),
+                      Divider(
+                        height: 1,
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                      ListTile(
+                        leading: const Icon(PhosphorIconsRegular.calculator),
+                        title: const Text('Plate calculator'),
+                        subtitle: const Text(
+                          'Find the plates for any loadable weight',
+                        ),
+                        trailing: Icon(
+                          PhosphorIconsRegular.caretRight,
+                          size: 20,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const PlateCalculatorScreen(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SectionHeader(title: 'About'),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 46,
+                              height: 46,
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.primary,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                PhosphorIconsFill.lightning,
+                                color: theme.colorScheme.onPrimary,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Overload',
+                                    style: theme.textTheme.titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.w800),
+                                  ),
+                                  const _VersionIndicator(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            LedDot(color: theme.colorScheme.secondary, size: 8),
+                            const SizedBox(width: 8),
+                            Text(
+                              'LOCAL-FIRST · NO ACCOUNT · KG ONLY',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.secondary,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.8,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Everything stays on this phone. No account, no cloud '
+                          'and no manual target entry — your logged sets decide '
+                          'the next load. Barbell weights are plates only; the '
+                          'bar weight is ignored.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            height: 1.5,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Equipment: flat bench, squat rack and pull-up/dip '
+                          'station.',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -712,7 +744,7 @@ class _BlockStatusBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(4),
       ),
       child: Text(
         label,
@@ -752,12 +784,11 @@ class _Segmented<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final tokens = theme.extension<OverloadTokens>();
+    // Segmented well (`.seg`): inset track, keycap segment when selected.
     return Container(
       padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(999),
-      ),
+      decoration: tactileWellDecoration(theme, radius: 8),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 44),
         child: Row(
@@ -784,9 +815,16 @@ class _Segmented<T> extends StatelessWidget {
                       constraints: const BoxConstraints(minHeight: 44),
                       decoration: BoxDecoration(
                         color: option.value == selected
-                            ? scheme.secondary
+                            ? (tokens?.keycap ?? scheme.surfaceContainerHigh)
                             : Colors.transparent,
-                        borderRadius: BorderRadius.circular(999),
+                        border: option.value == selected
+                            ? Border.all(
+                                color:
+                                    tokens?.keycapBorder ??
+                                    scheme.outlineVariant,
+                              )
+                            : null,
+                        borderRadius: BorderRadius.circular(6),
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -796,7 +834,7 @@ class _Segmented<T> extends StatelessWidget {
                               option.icon,
                               size: 16,
                               color: option.value == selected
-                                  ? scheme.onSecondary
+                                  ? scheme.onSurface
                                   : scheme.onSurfaceVariant,
                             ),
                             const SizedBox(width: 4),
@@ -806,14 +844,14 @@ class _Segmented<T> extends StatelessWidget {
                               option.label,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelMedium?.copyWith(
+                              style: TextStyle(
+                                fontFamily: AppTheme.monoFontFamily,
+                                fontSize: 11,
                                 color: option.value == selected
-                                    ? scheme.onSecondary
+                                    ? scheme.onSurface
                                     : scheme.onSurfaceVariant,
-                                fontWeight: option.value == selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w600,
-                                letterSpacing: 0,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.4,
                               ),
                             ),
                           ),

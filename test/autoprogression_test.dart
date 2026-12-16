@@ -750,6 +750,59 @@ void main() {
       expect(adjustment.repsDelta, 1);
     });
 
+    test('trims several reps when the set fell far below target', () {
+      // First-session shape: prescribed 16 reps @ 3 RIR, only 9 @ 2 RIR
+      // demonstrated. The deadband is 2 (reps > 12), the deficit beyond it
+      // is 6 points, so the trim is 4 reps — not a token one — bounded by
+      // the bottom of the 12–20 range.
+      final adjustment = engine.adjustNextSet(
+        equipment: EquipmentType.dumbbell,
+        repMin: 12,
+        repMax: 20,
+        performed: const AutoSetTarget(
+          setNumber: 2,
+          weight: 6,
+          reps: 16,
+          rir: 3,
+        ),
+        actualReps: 9,
+        actualRir: 2,
+        next: const AutoSetTarget(setNumber: 3, weight: 6, reps: 16, rir: 3),
+        atMaxLoad: false,
+      );
+      expect(adjustment.changed, isTrue);
+      expect(adjustment.adjusted.reps, 12);
+      expect(adjustment.repsDelta, -4);
+      expect(adjustment.headline, 'Set 3 trimmed to 12 reps');
+      expect(adjustment.detail, contains('9 reps + 2 RIR = 11'));
+      expect(adjustment.detail, contains('4 reps were trimmed'));
+    });
+
+    test('raises several reps when the set came in far easier', () {
+      // Prescribed 8 @ 3 RIR (11), demonstrated 12 @ 3 RIR (15): a
+      // four-point surplus raises the next set by two reps, not one.
+      final adjustment = engine.adjustNextSet(
+        equipment: EquipmentType.barbell,
+        repMin: 6,
+        repMax: 10,
+        performed: const AutoSetTarget(
+          setNumber: 1,
+          weight: 30,
+          reps: 8,
+          rir: 3,
+        ),
+        actualReps: 12,
+        actualRir: 3,
+        next: target(reps: 8, rir: 3),
+        atMaxLoad: false,
+      );
+      expect(adjustment.changed, isTrue);
+      expect(adjustment.adjusted.reps, 10);
+      expect(adjustment.repsDelta, 2);
+      expect(adjustment.headline, contains('raised'));
+      expect(adjustment.detail, contains('2 reps were added'));
+    });
+
     test('holds when the set matches the target', () {
       final adjustment = engine.adjustNextSet(
         equipment: EquipmentType.barbell,

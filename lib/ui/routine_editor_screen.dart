@@ -317,6 +317,51 @@ class RoutineEditorScreen extends ConsumerWidget {
               children: [
                 _RoutineSummaryCard(detail: data),
                 const SizedBox(height: 12),
+                Card(
+                  child: SwitchListTile(
+                    secondary: const Icon(PhosphorIconsRegular.arrowsLeftRight),
+                    title: const Text('In rotation'),
+                    subtitle: Text(
+                      data.routine.inRotation
+                          ? 'Today cycles through routines marked In rotation.'
+                          : 'Today skips this routine when picking the next '
+                                'workout. It can still be started manually.',
+                    ),
+                    value: data.routine.inRotation,
+                    onChanged: (value) async {
+                      Haptics.tap();
+                      final routine = data.routine;
+                      try {
+                        await ref
+                            .read(repositoryProvider)
+                            .setRoutineInRotation(routine.id, value);
+                        ref.invalidate(routineDetailProvider(routineId));
+                        ref.invalidate(routinesProvider);
+                        ref.invalidate(todayProvider);
+                        if (!context.mounted) return;
+                        showAppSnackBar(
+                          context,
+                          SnackBar(
+                            content: Text(
+                              value
+                                  ? '${routine.name} back in rotation'
+                                  : '${routine.name} removed from rotation',
+                            ),
+                          ),
+                        );
+                      } catch (error) {
+                        if (!context.mounted) return;
+                        showErrorSnackBar(
+                          context,
+                          SnackBar(
+                            content: Text('Could not update rotation: $error'),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                ),
+                const SizedBox(height: 12),
                 if (data.exercises.isEmpty)
                   EmptyState(
                     icon: PhosphorIconsRegular.listPlus,
@@ -377,7 +422,8 @@ class RoutineEditorScreen extends ConsumerWidget {
                   const SizedBox(height: 16),
                   Text(
                     'Tap an exercise to change its sets, rep range or rest. '
-                    'Use the menu to reorder or remove it.',
+                    'Drag the number handle to reorder, or use the menu to '
+                    'remove it.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                       height: 1.4,
@@ -479,7 +525,7 @@ class _RoutineSummaryCard extends StatelessWidget {
     final totalSets = detail.totalSets;
     final restSeconds = detail.exercises.fold<int>(
       0,
-      (sum, item) => sum + (item.restSeconds * item.sets),
+      (sum, item) => sum + (item.effectiveRestSeconds * item.sets),
     );
     final estimatedMinutes = totalSets == 0
         ? 0
@@ -494,12 +540,13 @@ class _RoutineSummaryCard extends StatelessWidget {
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              color: scheme.primaryContainer,
-              borderRadius: BorderRadius.circular(16),
+              color: scheme.surfaceContainerLowest,
+              border: Border.all(color: scheme.outlineVariant),
+              borderRadius: BorderRadius.circular(8),
             ),
             child: Icon(
               PhosphorIconsRegular.listBullets,
-              color: scheme.onPrimaryContainer,
+              color: scheme.onSurface,
             ),
           ),
           const SizedBox(width: 12),
@@ -566,19 +613,41 @@ class _RoutineExerciseCard extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
           child: Row(
             children: [
-              Container(
-                width: 34,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  '${index + 1}',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: scheme.onSurfaceVariant,
+              // Index badge doubles as the drag handle: long-press drag on
+              // the card already worked, but nothing showed it. Immediate
+              // drag from the handle (plus the menu's Move up/down as the
+              // accessible alternative) makes reordering discoverable.
+              ReorderableDragStartListener(
+                index: index,
+                child: Tooltip(
+                  message: 'Drag to reorder',
+                  child: Container(
+                    width: 40,
+                    height: 44,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerLowest,
+                      border: Border.all(color: scheme.outlineVariant),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${index + 1}',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: scheme.onSurfaceVariant,
+                            height: 1.1,
+                          ),
+                        ),
+                        Icon(
+                          Icons.drag_handle,
+                          size: 13,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -608,7 +677,7 @@ class _RoutineExerciseCard extends StatelessWidget {
                             ),
                             decoration: BoxDecoration(
                               color: scheme.primaryContainer,
-                              borderRadius: BorderRadius.circular(999),
+                              borderRadius: BorderRadius.circular(4),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -635,7 +704,7 @@ class _RoutineExerciseCard extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(
                       '${setsRepsLabel(view.sets, view.repMin, view.repMax)} · '
-                      'rest ${restLabel(view.restSeconds)} · '
+                      'rest ${restLabel(view.effectiveRestSeconds)} · '
                       '${equipmentLabel(view.exercise.equipment)}',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: scheme.onSurfaceVariant,
@@ -846,9 +915,14 @@ class _RoutineExerciseSheetState extends State<_RoutineExerciseSheet> {
                     controller: _rest,
                     keyboardType: TextInputType.number,
                     textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Rest (sec)',
-                      helperText: '0 = no timer',
+                      helperText:
+                          widget.view.routineExercise.suggestedRestSeconds ==
+                              null
+                          ? '0 = no timer'
+                          : 'Suggested from your rests: '
+                                '${restLabel(widget.view.routineExercise.suggestedRestSeconds!)}',
                     ),
                   ),
                 ),
@@ -1044,7 +1118,7 @@ class _ExercisePickerSheetState extends ConsumerState<_ExercisePickerSheet> {
                       return ListTile(
                         tileColor: theme.colorScheme.surfaceContainer,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         leading: Icon(equipmentIcon(exercise.equipment)),
                         title: Text(

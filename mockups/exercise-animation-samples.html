@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overload — Exercise animation samples (not in app yet)</title>
+<style>
+  :root{
+    --bg:#090B0E; --surface:#11141A; --surface2:#181C24; --ink:#F3F5F8; --muted:#949DAA;
+    --line:#232833; --primary:#34D399; --primary-ink:#05291B; --accent:#7CA4FF; --chip:#1D222B;
+  }
+  body.light{
+    --bg:#F5F6F8; --surface:#FFFFFF; --surface2:#FFFFFF; --ink:#0D1015; --muted:#5A6270;
+    --line:#E2E5EB; --primary:#0B7F48; --primary-ink:#FFFFFF; --accent:#2456D6; --chip:#ECEEF2;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1120px;margin:0 auto;padding:28px 20px 56px}
+  .eyebrow{
+    display:inline-flex;align-items:center;gap:8px;font-size:11px;font-weight:700;letter-spacing:.12em;
+    text-transform:uppercase;color:var(--primary);border:1px solid var(--line);background:var(--surface);
+    padding:6px 10px;border-radius:999px;
+  }
+  .eyebrow .dot{width:7px;height:7px;border-radius:50%;background:var(--primary)}
+  h1{font-size:32px;line-height:1.1;letter-spacing:-.6px;margin:14px 0 8px;font-weight:800}
+  .lede{color:var(--muted);font-size:15px;line-height:1.55;max-width:760px;margin:0}
+  .lede strong{color:var(--ink)}
+  .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:20px 0 18px}
+  button{
+    appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--ink);
+    font:600 13px Inter,system-ui,sans-serif;padding:10px 14px;border-radius:999px;cursor:pointer;
+    display:inline-flex;align-items:center;gap:8px;min-height:40px;
+  }
+  button.primary{background:var(--primary);color:var(--primary-ink);border-color:transparent}
+  button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+  .toolbar .spacer{flex:1}
+  .hint{font-size:12.5px;color:var(--muted)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .card{
+    background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow:hidden;
+  }
+  .stage{background:var(--bg);position:relative}
+  body.light .stage{background:#F5F6F8}
+  canvas{display:block;width:100%;height:auto}
+  .viewtag{
+    position:absolute;top:10px;right:10px;font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+    color:var(--muted);border:1px solid var(--line);background:color-mix(in srgb,var(--surface) 88%,transparent);
+    padding:4px 8px;border-radius:999px;
+  }
+  .meta{padding:13px 15px 15px}
+  .meta h2{font-size:15.5px;margin:0 0 3px;letter-spacing:-.1px;font-weight:700}
+  .meta .pattern{font-size:11px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--primary)}
+  .meta p{margin:7px 0 0;color:var(--muted);font-size:13px;line-height:1.5}
+  .notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:18px}
+  .note{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+  .note h3{margin:0 0 8px;font-size:14px}
+  .note p,.note li{color:var(--muted);font-size:13px;line-height:1.55}
+  .note p{margin:0}
+  .note ul{margin:0;padding-left:17px}
+  .note li{margin:5px 0}
+  .note li strong{color:var(--ink)}
+  .reco{border-color:color-mix(in srgb,var(--primary) 55%,var(--line))}
+  .foot{color:var(--muted);font-size:12px;margin-top:16px;line-height:1.5}
+  code{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="eyebrow"><span class="dot"></span> Sample only — nothing in the app yet</span>
+  <h1>Exercise motion animations</h1>
+  <p class="lede">
+    Yes — this is possible for every exercise. This page is a <strong>live prototype of the technique
+    I'd use in Flutter</strong>: a figure drawn in code (<code>CustomPainter</code>), posed by a handful of
+    reusable movement templates. Each card below loops one rep. The green segment is the target muscle group.
+    Tell me if the style / clarity looks right before I wire it into Overload.
+  </p>
+
+  <div class="toolbar">
+    <button id="playBtn" class="primary" type="button">❚❚&nbsp; Pause all</button>
+    <button id="speedBtn" type="button">Speed: 1×</button>
+    <button id="themeBtn" type="button">☀ Light theme (as in app)</button>
+    <div class="spacer"></div>
+    <span class="hint">Same colours as Overload dark / light themes · respects “reduce motion” when integrated</span>
+  </div>
+
+  <div class="grid" id="grid">
+    <article class="card">
+      <div class="stage"><canvas data-kind="squat" width="680" height="460" aria-label="Barbell back squat animation"></canvas><span class="viewtag">Front view</span></div>
+      <div class="meta"><span class="pattern">Squat · Barbell</span><h2>Barbell Back Squat</h2>
+      <p>Hips sit down, knees track out over the feet, bar stays over mid-foot. Bar moves with the shoulders.</p></div>
+    </article>
+    <article class="card">
+      <div class="stage"><canvas data-kind="bench" width="680" height="460" aria-label="Barbell bench press animation"></canvas><span class="viewtag">Side view</span></div>
+      <div class="meta"><span class="pattern">Horizontal push · Barbell</span><h2>Barbell Bench Press</h2>
+      <p>Bar lowers to the chest under control, then presses up. Head stays on the bench, feet planted.</p></div>
+    </article>
+    <article class="card">
+      <div class="stage"><canvas data-kind="rdl" width="680" height="460" aria-label="Romanian deadlift animation"></canvas><span class="viewtag">Side view</span></div>
+      <div class="meta"><span class="pattern">Hinge · Barbell</span><h2>Barbell Romanian Deadlift</h2>
+      <p>Hips push back, torso hinges, bar slides down the thighs. Soft knees — the hamstrings (green) do the work.</p></div>
+    </article>
+    <article class="card">
+      <div class="stage"><canvas data-kind="ohp" width="680" height="460" aria-label="Overhead press animation"></canvas><span class="viewtag">Front view</span></div>
+      <div class="meta"><span class="pattern">Vertical push · Barbell</span><h2>Barbell Overhead Press</h2>
+      <p>Bar travels from the chin to locked-out overhead, head ducking slightly under it at the bottom.</p></div>
+    </article>
+    <article class="card">
+      <div class="stage"><canvas data-kind="curl" width="680" height="460" aria-label="Dumbbell curl animation"></canvas><span class="viewtag">Side view</span></div>
+      <div class="meta"><span class="pattern">Isolation · Dumbbell</span><h2>Dumbbell Curl</h2>
+      <p>Upper arm stays pinned vertical; only the forearm rotates. The dumbbell follows the hand.</p></div>
+    </article>
+    <article class="card">
+      <div class="stage"><canvas data-kind="pullup" width="680" height="460" aria-label="Pull-up animation"></canvas><span class="viewtag">Front view</span></div>
+      <div class="meta"><span class="pattern">Vertical pull · Bodyweight</span><h2>Pull-Up</h2>
+      <p>Dead hang → chin over the bar. Hands stay fixed on the bar; elbows drive down and back.</p></div>
+    </article>
+    <article class="card">
+      <div class="stage"><canvas data-kind="lateral" width="680" height="460" aria-label="Lateral raise animation"></canvas><span class="viewtag">Front view</span></div>
+      <div class="meta"><span class="pattern">Isolation · Dumbbell</span><h2>Dumbbell Lateral Raise</h2>
+      <p>Arms float out to shoulder height, slight bend in the elbows. No shrugging up to the ears.</p></div>
+    </article>
+  </div>
+
+  <div class="notes">
+    <div class="note reco">
+      <h3>Recommended: templates, not 90 videos</h3>
+      <ul>
+        <li><strong>~12 movement templates</strong> (squat, hinge, horizontal/vertical push &amp; pull, curl, extension, raise, fly, calf, core…) × equipment variants (barbell / dumbbell / cable / machine / bodyweight).</li>
+        <li>Every seeded exercise — and any custom exercise matched by name — gets an animation automatically. <strong>0 MB of media assets</strong>, renders crisp at any size, matches light/dark themes for free.</li>
+        <li>Generated by code, so form is consistent and correctable (fix a template once, all its exercises improve).</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>Alternatives, and why not</h3>
+      <ul>
+        <li><strong>AI-generated video / GIF per exercise:</strong> anatomy and bar path are often wrong, heavy (90 × ~300 KB ≈ 27 MB), and licensing/quality is inconsistent.</li>
+        <li><strong>Stock GIFs/Lottie:</strong> adds a large asset bundle and a dependency (e.g. <code>lottie</code>); hard to match your theme; still needs one file per exercise.</li>
+        <li><strong>Static diagram:</strong> cheaper, but doesn’t show the motion you asked for.</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>If you approve, where it would go</h3>
+      <ul>
+        <li><strong>Exercise detail / editor:</strong> a hero animation at the top when you open an exercise.</li>
+        <li><strong>Active workout:</strong> a medium animation for the current exercise (paused automatically when you move on / screen is off-screen; off under reduced-motion).</li>
+        <li><strong>Not</strong> animating inside every list row — dozens of live figures in a scrolling list would waste battery and look chaotic. Lists keep the current icon.</li>
+      </ul>
+    </div>
+  </div>
+
+  <p class="foot">
+    Note on realism: these are schematic stick figures — deliberately simple, like the diagrams in good training apps.
+    They teach the path of motion and which muscle is targeted; they are not a substitute for coaching. If you’d prefer
+    denser “muscle figure” characters, that’s a bigger drawing job on the same templates.
+  </p>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var canvasList = Array.prototype.slice.call(document.querySelectorAll("canvas[data-kind]"));
+  var playing = true, speed = 1, LIGHT = Object.assign({}, {});
+  var speeds = [1, 0.5, 1.5], speedIdx = 0;
+
+  function theme(light){
+    if(light){
+      return { ink:"#0D1015", muted:"#5A6270", line:"#CBD1DC", floor:"#CBD1DC",
+               primary:"#0B7F48", plate:"#3A4252", equipment:"#5A6270", bench:"#8A93A3", ghost:"rgba(13,16,21,.28)" };
+    }
+    return { ink:"#F3F5F8", muted:"#949DAA", line:"#313846", floor:"#232833",
+             primary:"#34D399", plate:"#A7B0BE", equipment:"#949DAA", bench:"#3A4252", ghost:"rgba(243,245,248,.30)" };
+  }
+  var C = theme(false);
+  var isLight = false;
+
+  function lerp(a,b,t){ return a + (b-a)*t; }
+  function pt(x,y){ return {x:x,y:y}; }
+  function ease(t){ return t<.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2; }
+
+  function limb(ctx,a,b,color,w){
+    ctx.strokeStyle = color; ctx.lineWidth = w || 9; ctx.lineCap="round"; ctx.lineJoin="round";
+    ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+  }
+  function poly(ctx,pts,color,w){
+    ctx.strokeStyle=color; ctx.lineWidth=w||9; ctx.lineCap="round"; ctx.lineJoin="round";
+    ctx.beginPath(); ctx.moveTo(pts[0].x,pts[0].y);
+    for(var i=1;i<pts.length;i++) ctx.lineTo(pts[i].x,pts[i].y);
+    ctx.stroke();
+  }
+  function joint(ctx,p,r,color){
+    ctx.fillStyle=color; ctx.beginPath(); ctx.arc(p.x,p.y,r||4.5,0,Math.PI*2); ctx.fill();
+  }
+  function head(ctx,p,r){
+    ctx.fillStyle=C.ink; ctx.beginPath(); ctx.arc(p.x,p.y,r||13,0,Math.PI*2); ctx.fill();
+  }
+  function floor(ctx,y,W){
+    ctx.strokeStyle=C.floor; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.moveTo(18,y); ctx.lineTo(W-18,y); ctx.stroke();
+    ctx.strokeStyle=C.line; ctx.lineWidth=1;
+    for(var x=30;x<W-20;x+=26){ ctx.beginPath(); ctx.moveTo(x,y+4); ctx.lineTo(x-6,y+9); ctx.stroke(); }
+  }
+  // Barbell seen from the front: horizontal bar + plates at both ends.
+  function barFront(ctx,cx,cy,half){
+    ctx.strokeStyle=C.equipment; ctx.lineWidth=5; ctx.lineCap="round";
+    ctx.beginPath(); ctx.moveTo(cx-half,cy); ctx.lineTo(cx+half,cy); ctx.stroke();
+    [-1,1].forEach(function(s){
+      var x = cx + s*half;
+      ctx.fillStyle=C.plate;
+      roundRect(ctx,x-6,cy-24,12,48,5); ctx.fill();
+      ctx.globalAlpha=.65; roundRect(ctx,x-s*16-5,cy-18,10,36,4); ctx.fill(); ctx.globalAlpha=1;
+      ctx.fillStyle=C.bgHint||"rgba(0,0,0,.25)";
+      ctx.beginPath(); ctx.arc(x,cy,3.5,0,Math.PI*2); ctx.fill();
+    });
+  }
+  // Barbell seen from the side: bar points at the viewer, near plate = disc.
+  function barSide(ctx,p,r){
+    ctx.fillStyle=C.plate; ctx.beginPath(); ctx.arc(p.x,p.y,r||18,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle="rgba(0,0,0,.28)"; ctx.beginPath(); ctx.arc(p.x,p.y,5,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle="rgba(0,0,0,.18)"; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.arc(p.x,p.y,(r||18)-5,0,Math.PI*2); ctx.stroke();
+  }
+  function dumbbell(ctx,p,angle){
+    ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(angle||0);
+    ctx.strokeStyle=C.equipment; ctx.lineWidth=4; ctx.lineCap="round";
+    ctx.beginPath(); ctx.moveTo(-13,0); ctx.lineTo(13,0); ctx.stroke();
+    ctx.fillStyle=C.plate;
+    roundRect(ctx,-16,-11,7,22,3); ctx.fill();
+    roundRect(ctx,9,-11,7,22,3); ctx.fill();
+    ctx.restore();
+  }
+  function roundRect(ctx,x,y,w,h,r){
+    ctx.beginPath();
+    ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+  }
+  function shoe(ctx,p,dir){
+    limb(ctx,p,{x:p.x+dir*13,y:p.y},C.ink,6);
+  }
+
+  /* ---------------- per-exercise poses. p: 0 = start/lockout, 1 = bottom/contraction endpoint ---------------- */
+
+  function drawSquat(ctx,p,W,H){
+    var cx=W/2, floorY=H-26;
+    var hipY=lerp(150,182,p), sy=hipY-56;
+    var hipL=pt(cx-19,hipY), hipR=pt(cx+19,hipY);
+    var kneeL=pt(lerp(cx-30,cx-52,p), lerp(192,205,p));
+    var kneeR=pt(lerp(cx+30,cx+52,p), lerp(192,205,p));
+    var ankL=pt(cx-36,floorY-4), ankR=pt(cx+36,floorY-4);
+    // far leg ghost
+    poly(ctx,[pt(cx-24,hipY+2),pt(kneeL.x-7,kneeL.y),pt(ankL.x-8,ankL.y)],C.ghost,8);
+    // near legs, quad highlighted on the thigh
+    poly(ctx,[hipL,kneeL,ankL],C.ink,10);
+    poly(ctx,[hipR,kneeR,ankR],C.ink,10);
+    limb(ctx,hipR,kneeR,C.primary,11);
+    shoe(ctx,ankL,1); shoe(ctx,ankR,-1);
+    // torso
+    var shL=pt(cx-24,sy+4), shR=pt(cx+24,sy+4);
+    limb(ctx,pt(cx,hipY),pt(cx,sy),C.ink,13);
+    limb(ctx,hipL,hipR,C.ink,10);
+    // arms pin the bar on the back: hands up by the shoulders
+    var elL=pt(cx-44,sy+22), elR=pt(cx+44,sy+22);
+    var haL=pt(cx-30,sy-9), haR=pt(cx+30,sy-9);
+    poly(ctx,[shL,elL,haL],C.ink,8); poly(ctx,[shR,elR,haR],C.ink,8);
+    head(ctx,pt(cx,sy-24),13);
+    barFront(ctx,cx,sy-11,96);
+    floor(ctx,floorY,W);
+  }
+
+  function drawBench(ctx,p,W,H){
+    var floorY=H-26;
+    // bench
+    ctx.fillStyle=C.bench; roundRect(ctx,64,168,196,11,4); ctx.fill();
+    ctx.fillRect(84,179,8,26); ctx.fillRect(228,179,8,26);
+    var shoulder=pt(122,158), hip=pt(192,166);
+    var headP=pt(102,156);
+    var knee=pt(232,168), ankle=pt(240,203);
+    poly(ctx,[hip,knee,ankle],C.ink,11); shoe(ctx,ankle,1);
+    // far leg
+    poly(ctx,[pt(hip.x-6,hip.y-4),pt(knee.x-7,knee.y-3),pt(ankle.x-8,ankle.y)],C.ghost,9);
+    // torso on bench
+    limb(ctx,shoulder,hip,C.ink,13);
+    head(ctx,headP,12);
+    // arm: hand travels chest <-> lockout
+    var hand=pt(lerp(158,152,p), lerp(102,142,p));
+    var elbow=pt(lerp(136,128,p), lerp(124,166,p));
+    limb(ctx,shoulder,elbow,C.primary,10);          // triceps highlighted
+    poly(ctx,[shoulder,elbow,hand],C.ink,0);        // no-op keep order simple
+    limb(ctx,elbow,hand,C.ink,9);
+    limb(ctx,shoulder,elbow,C.primary,10);
+    // far arm ghost
+    limb(ctx,pt(shoulder.x-5,shoulder.y-5),pt(elbow.x-6,elbow.y-5),C.ghost,8);
+    barSide(ctx,hand,19);
+    joint(ctx,shoulder,5,C.ink); joint(ctx,elbow,4.5,C.ink);
+    floor(ctx,floorY,W);
+  }
+
+  function drawRdl(ctx,p,W,H){
+    var floorY=H-26;
+    var ankle=pt(168,floorY-4);
+    var knee=pt(lerp(172,180,p), lerp(196,floorY-48,p));
+    var hip=pt(lerp(168,138,p), lerp(140,150,p));
+    // torso rotates from near-vertical to near-horizontal
+    var ang=lerp(0.12,1.18,p); // radians from vertical, leaning forward (+x)
+    var shoulder=pt(hip.x + Math.sin(ang)*54, hip.y - Math.cos(ang)*54);
+    var headP=pt(shoulder.x + Math.sin(ang)*20 + 4, shoulder.y - Math.cos(ang)*20);
+    // bar / hands travel down the front of the legs
+    var hand=pt(lerp(190,196,p), lerp(146,196,p));
+    // far side (ghost)
+    poly(ctx,[pt(hip.x-7,hip.y-2),pt(knee.x-8,knee.y),pt(ankle.x-8,ankle.y)],C.ghost,9);
+    // near leg: hamstring highlighted on the back of the thigh (draw thigh green, offset visual)
+    poly(ctx,[hip,knee,ankle],C.ink,11);
+    limb(ctx,hip,knee,C.primary,11);
+    shoe(ctx,ankle,1);
+    // torso + head
+    limb(ctx,hip,shoulder,C.ink,13);
+    head(ctx,headP,12);
+    // arms hang straight from shoulders to the bar
+    limb(ctx,pt(shoulder.x-4,shoulder.y+4),hand,C.ink,8);
+    limb(ctx,pt(shoulder.x-13,shoulder.y),pt(hand.x-9,hand.y-4),C.ghost,7);
+    barSide(ctx,hand,19);
+    floor(ctx,floorY,W);
+  }
+
+  function drawOhp(ctx,p,W,H){
+    var cx=W/2, floorY=H-26;
+    var dip = Math.sin(p*Math.PI)*4; // slight knee dip mid-press
+    var hipY=150+dip, sy=92+dip;
+    var hipL=pt(cx-18,hipY), hipR=pt(cx+18,hipY);
+    var kneeL=pt(cx-26-dip*.4,196-dip*.5), kneeR=pt(cx+26+dip*.4,196-dip*.5);
+    var ankL=pt(cx-32,floorY-4), ankR=pt(cx+32,floorY-4);
+    poly(ctx,[hipL,kneeL,ankL],C.ink,10); poly(ctx,[hipR,kneeR,ankR],C.ink,10);
+    shoe(ctx,ankL,-1); shoe(ctx,ankR,1);
+    limb(ctx,pt(cx,hipY),pt(cx,sy),C.ink,13);
+    limb(ctx,hipL,hipR,C.ink,10);
+    // bar: overhead at p=0, rack at chin at p=1
+    var barY=lerp(52,112,p);
+    var shL=pt(cx-24,sy+2), shR=pt(cx+24,sy+2);
+    var haL=pt(cx-30,barY+4), haR=pt(cx+30,barY+4);
+    var elL=pt(lerp(cx-32,cx-46,p), lerp((sy+barY)/2+4, 130,p));
+    var elR=pt(lerp(cx+32,cx+46,p), lerp((sy+barY)/2+4, 130,p));
+    var headY = lerp(sy-26, sy-18, p); // head ducks forward slightly at the rack (drawn before bar)
+    head(ctx,pt(cx,headY),13);
+    poly(ctx,[shL,elL,haL],C.ink,8); poly(ctx,[shR,elR,haR],C.ink,8);
+    limb(ctx,shL,elL,C.primary,9); limb(ctx,shR,elR,C.primary,9);
+    barFront(ctx,cx,barY,92);
+    floor(ctx,floorY,W);
+  }
+
+  function drawCurl(ctx,p,W,H){
+    var floorY=H-26, cx=W/2-14;
+    var ankle=pt(cx+4,floorY-4), knee=pt(cx+8,192), hip=pt(cx+4,142);
+    var shoulder=pt(cx+5,90);
+    poly(ctx,[pt(cx-10,hip.y),pt(cx-6,192),pt(cx-12,ankle.y)],C.ghost,10);
+    poly(ctx,[hip,knee,ankle],C.ink,11); shoe(ctx,ankle,1);
+    limb(ctx,hip,shoulder,C.ink,14);
+    head(ctx,pt(cx+7,66),14);
+    // near arm: upper arm pinned, forearm rotates up
+    var elbow=pt(cx+12,136);
+    var hand=pt(lerp(cx+14,cx+42,p), lerp(184,126,p));
+    limb(ctx,shoulder,elbow,C.ink,10);
+    limb(ctx,elbow,hand,C.primary,10); // forearm/biceps highlighted
+    joint(ctx,elbow,5.5,C.ink);
+    dumbbell(ctx,hand, lerp(1.25,0.35,p));
+    // far arm hangs with a small dumbbell, muted
+    var fHand=pt(cx-6,182);
+    limb(ctx,pt(cx-8,94),pt(cx-4,136),C.ghost,9);
+    limb(ctx,pt(cx-4,136),fHand,C.ghost,9);
+    dumbbell(ctx,fHand,1.1);
+    floor(ctx,floorY,W);
+  }
+
+  function drawPullup(ctx,p,W,H){
+    var cx=W/2, barY=56;
+    // rig
+    ctx.strokeStyle=C.line; ctx.lineWidth=4; ctx.lineCap="round";
+    ctx.beginPath(); ctx.moveTo(52,barY); ctx.lineTo(W-52,barY); ctx.stroke();
+    ctx.fillStyle=C.bench; ctx.fillRect(48,barY-16,7,16); ctx.fillRect(W-55,barY-16,7,16);
+    var sy=lerp(136,94,p);           // shoulders rise
+    var hipY=sy+62;
+    var shL=pt(cx-27,sy), shR=pt(cx+27,sy);
+    var haL=pt(cx-44,barY), haR=pt(cx+44,barY);
+    var elL=pt(lerp(cx-40,cx-46,p), lerp((sy+barY)/2, sy-6, p));
+    var elR=pt(lerp(cx+40,cx+46,p), lerp((sy+barY)/2, sy-6, p));
+    var headP=pt(cx, lerp(sy-24, barY-20, p));
+    // legs: knees bend and lift as he rises
+    var kneeL=pt(cx-20 - p*8, hipY+38+p*10), kneeR=pt(cx+20 + p*8, hipY+38+p*10);
+    var ankL=pt(cx-8, hipY+74), ankR=pt(cx+10, hipY+72);
+    poly(ctx,[pt(cx-15,hipY),kneeL,ankL],C.ink,9);
+    poly(ctx,[pt(cx+15,hipY),kneeR,ankR],C.ink,9);
+    // torso (lats highlighted along the sides)
+    limb(ctx,pt(cx,hipY),pt(cx,sy),C.ink,14);
+    limb(ctx,pt(cx-13,sy+6),pt(cx-13,hipY-6),C.primary,6);
+    limb(ctx,pt(cx+13,sy+6),pt(cx+13,hipY-6),C.primary,6);
+    head(ctx,headP,13);
+    // arms: hands pinned to the bar
+    poly(ctx,[shL,elL,haL],C.ink,8); poly(ctx,[shR,elR,haR],C.ink,8);
+    joint(ctx,haL,5.5,C.ink); joint(ctx,haR,5.5,C.ink);
+    floor(ctx,H-22,W);
+  }
+
+  function drawLateral(ctx,p,W,H){
+    var cx=W/2, floorY=H-26;
+    var hipY=166, sy=96;
+    var hipL=pt(cx-17,hipY), hipR=pt(cx+17,hipY);
+    var ankL=pt(cx-26,floorY-4), ankR=pt(cx+26,floorY-4);
+    poly(ctx,[hipL,pt(cx-22,196),ankL],C.ink,10); poly(ctx,[hipR,pt(cx+22,196),ankR],C.ink,10);
+    shoe(ctx,ankL,-1); shoe(ctx,ankR,1);
+    limb(ctx,pt(cx,hipY),pt(cx,sy),C.ink,13);
+    limb(ctx,hipL,hipR,C.ink,10);
+    head(ctx,pt(cx,sy-24),13);
+    var shL=pt(cx-23,sy+2), shR=pt(cx+23,sy+2);
+    var haL=pt(lerp(cx-36,cx-88,p), lerp(172,sy-2,p));
+    var haR=pt(lerp(cx+36,cx+88,p), lerp(172,sy-2,p));
+    var elL=pt((shL.x+haL.x)/2, (shL.y+haL.y)/2 + 7*(1-p));
+    var elR=pt((shR.x+haR.x)/2, (shR.y+haR.y)/2 + 7*(1-p));
+    poly(ctx,[shL,elL,haL],C.ink,8); poly(ctx,[shR,elR,haR],C.ink,8);
+    limb(ctx,shL,elL,C.primary,9); limb(ctx,shR,elR,C.primary,9); // delts
+    dumbbell(ctx,haL,0.2); dumbbell(ctx,haR,-0.2);
+    floor(ctx,floorY,W);
+  }
+
+  var drawers = { squat:drawSquat, bench:drawBench, rdl:drawRdl, ohp:drawOhp,
+                  curl:drawCurl, pullup:drawPullup, lateral:drawLateral };
+
+  function render(now){
+    var t = now/1000;
+    canvasList.forEach(function(cv,i){
+      var kind=cv.getAttribute("data-kind");
+      var ctx=cv.getContext("2d");
+      var W=cv.width/2, H=cv.height/2; // logical units (canvas is 2x for retina)
+      ctx.setTransform(2,0,0,2,0,0);
+      ctx.clearRect(0,0,W,H);
+      // one rep: down-and-back over ~2.8s, each exercise offset so they don't move in lockstep
+      var cyc = ((t*speed)/2.8 + i*0.17) % 2;
+      var raw = cyc<1 ? cyc : 2-cyc;
+      var p = ease(raw);
+      try{ drawers[kind](ctx,p,W,H); }catch(e){ /* keep page alive */ }
+    });
+    if(playing) requestAnimationFrame(render);
+  }
+  requestAnimationFrame(render);
+
+  var playBtn=document.getElementById("playBtn");
+  playBtn.addEventListener("click",function(){
+    playing=!playing;
+    playBtn.innerHTML = playing ? "❚❚&nbsp; Pause all" : "▶&nbsp; Play all";
+    if(playing) requestAnimationFrame(render);
+  });
+  var speedBtn=document.getElementById("speedBtn");
+  speedBtn.addEventListener("click",function(){
+    speedIdx=(speedIdx+1)%speeds.length; speed=speeds[speedIdx];
+    speedBtn.textContent="Speed: "+speed+"×";
+    if(!playing){ playing=true; playBtn.innerHTML="❚❚&nbsp; Pause all"; requestAnimationFrame(render); }
+  });
+  var themeBtn=document.getElementById("themeBtn");
+  themeBtn.addEventListener("click",function(){
+    isLight=!isLight;
+    document.body.classList.toggle("light",isLight);
+    C=theme(isLight);
+    themeBtn.textContent = isLight ? "☾ Dark theme (as in app)" : "☀ Light theme (as in app)";
+    if(!playing){ render(performance.now()); }
+  });
+})();
+</script>
+</body>
+</html>

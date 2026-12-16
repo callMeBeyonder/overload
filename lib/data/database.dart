@@ -29,6 +29,11 @@ class Routines extends Table {
   TextColumn get name => text()();
   IntColumn get position => integer().withDefault(const Constant(0))();
   TextColumn get folder => text().nullable()();
+
+  /// Whether Today’s automatic rotation may pick this routine next.
+  /// Excluded routines stay fully usable manually (play button, picker,
+  /// editor) — rotation just skips them.
+  BoolColumn get inRotation => boolean().withDefault(const Constant(true))();
 }
 
 @DataClassName('RoutineExerciseRow')
@@ -43,6 +48,12 @@ class RoutineExercises extends Table {
   IntColumn get restSeconds => integer().withDefault(const Constant(120))();
   IntColumn get supersetGroup => integer().nullable()();
   BoolColumn get autoWarmups => boolean().withDefault(const Constant(false))();
+
+  /// Learned rest duration from actual rests taken (EMA, snapped to 15s).
+  /// Null until enough rests are observed; when present it overrides
+  /// [restSeconds] for new sessions. Cleared when the prescription is
+  /// edited manually.
+  IntColumn get suggestedRestSeconds => integer().nullable()();
 }
 
 @DataClassName('TrainingBlockRow')
@@ -87,6 +98,8 @@ class SessionExercises extends Table {
   IntColumn get supersetGroup => integer().nullable()();
   TextColumn get metricType =>
       text().withDefault(const Constant('load_reps'))();
+  IntColumn get routineExerciseId =>
+      integer().nullable().references(RoutineExercises, #id)();
 }
 
 @DataClassName('SetLogRow')
@@ -176,7 +189,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 12;
 
   @override
   MigrationStrategy get migration {
@@ -312,6 +325,19 @@ class AppDatabase extends _$AppDatabase {
           await migrator.addColumn(setLogs, setLogs.setType);
           await migrator.addColumn(setLogs, setLogs.leftWeight);
           await migrator.addColumn(setLogs, setLogs.rightWeight);
+        }
+        if (from < 11) {
+          await migrator.addColumn(routines, routines.inRotation);
+        }
+        if (from < 12) {
+          await migrator.addColumn(
+            routineExercises,
+            routineExercises.suggestedRestSeconds,
+          );
+          await migrator.addColumn(
+            sessionExercises,
+            sessionExercises.routineExerciseId,
+          );
         }
       },
       beforeOpen: (details) async {

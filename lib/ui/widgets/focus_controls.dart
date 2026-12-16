@@ -34,20 +34,29 @@ Color rirForeground(int rir) {
       : const Color(0xFF1C1917);
 }
 
-/// Bordered precision card used by the workout and explanation surfaces.
+/// Tactile Iron panel used by the workout and explanation surfaces.
 ///
-/// Surface fill, a crisp 1px outlineVariant border defining the edge, and
-/// radius 16 — no shadow in either mode.
+/// Raised charcoal surface, crisp 1px outlineVariant border and radius 12 —
+/// the `.panel` depth treatment of the concept.
 BoxDecoration calmCardDecoration(
   ThemeData theme, {
   Color? color,
-  double radius = 16,
+  double radius = 12,
 }) {
   final scheme = theme.colorScheme;
   return BoxDecoration(
     color: color ?? scheme.surface,
     border: Border.all(color: scheme.outlineVariant, width: 1),
     borderRadius: BorderRadius.circular(radius),
+    boxShadow: theme.brightness == Brightness.dark
+        ? [
+            BoxShadow(
+              color: Colors.white.withValues(alpha: 0.04),
+              blurRadius: 0,
+              offset: const Offset(0, 1),
+            ),
+          ]
+        : null,
   );
 }
 
@@ -151,7 +160,7 @@ class RirDot extends StatelessWidget {
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: color.withValues(alpha: alpha),
-          shape: BoxShape.circle,
+          borderRadius: BorderRadius.circular(6),
           border: Border.all(
             color: color.withValues(alpha: 0.55),
             width: size < 20 ? 1 : 1.5,
@@ -198,15 +207,16 @@ class RirBadge extends StatelessWidget {
         decoration: BoxDecoration(
           color: color.withValues(alpha: alpha),
           border: Border.all(color: color.withValues(alpha: 0.6), width: 1),
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(4),
         ),
         child: Text(
           'RIR $rir',
           style: TextStyle(
+            fontFamily: AppTheme.monoFontFamily,
             color: scheme.onSurface,
             fontSize: compact ? 10.5 : 12,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.1,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.2,
             height: 1.15,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
@@ -237,14 +247,20 @@ class RirSelector extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final tokens = theme.extension<OverloadTokens>();
-    final isDark = theme.brightness == Brightness.dark;
-    final radius = BorderRadius.circular(compact ? 12 : 14);
-    final neutralFill = tokens?.fill ?? scheme.surfaceContainer;
+    final radius = BorderRadius.circular(6);
+    final neutralFill = tokens?.well ?? scheme.surfaceContainerLowest;
 
     Widget cell(int rir) {
       final semantic = tokens?.rirColors[rir.clamp(0, 6)] ?? rirColor(rir);
       final isSelected = rir == selected;
       final isTarget = targetRir != null && rir == targetRir;
+      // Heatbar key: solid effort colour when selected (`.rir-key.sel`),
+      // recessed well otherwise; the target key carries a mint dot.
+      final foreground = isSelected
+          ? (ThemeData.estimateBrightnessForColor(semantic) == Brightness.dark
+                ? const Color(0xFFFFFFFF)
+                : const Color(0xFF14100B))
+          : scheme.onSurfaceVariant;
       return Semantics(
         button: true,
         selected: isSelected,
@@ -263,55 +279,41 @@ class RirSelector extends StatelessWidget {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 150),
                 curve: Curves.easeOutCubic,
-                height: 52,
+                height: compact ? 44 : 48,
                 decoration: BoxDecoration(
-                  color: isSelected
-                      ? semantic.withValues(alpha: isDark ? 0.22 : 0.14)
-                      : neutralFill,
+                  color: isSelected ? semantic : neutralFill,
                   border: Border.all(
-                    color: isSelected ? semantic : scheme.outlineVariant,
-                    width: isSelected ? 1.5 : 1,
+                    color: isSelected
+                        ? scheme.onSurface
+                        : scheme.outlineVariant,
+                    width: 1,
                   ),
                   borderRadius: radius,
                 ),
                 child: Stack(
-                  // Center the numeral/dot column in the cell; without this
-                  // the unpositioned Column hugs the left edge.
                   alignment: Alignment.center,
                   children: [
-                    Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          '$rir',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            fontSize: compact ? 14 : 15,
-                            color: scheme.onSurface,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: semantic,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ],
+                    Text(
+                      '$rir',
+                      style: TextStyle(
+                        fontFamily: AppTheme.monoFontFamily,
+                        fontWeight: FontWeight.w800,
+                        fontSize: compact ? 13 : 14,
+                        color: foreground,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                     if (isTarget)
                       Positioned(
-                        top: 5,
+                        bottom: 4,
                         left: 0,
                         right: 0,
                         child: Center(
                           child: Container(
-                            width: 6,
-                            height: 6,
+                            width: 5,
+                            height: 5,
                             decoration: BoxDecoration(
-                              color: scheme.primary,
+                              color: scheme.secondary,
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -372,25 +374,57 @@ class StepButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return IconButton(
-      tooltip: tooltip,
-      onPressed: onPressed == null
-          ? null
-          : () {
-              Haptics.tap();
-              onPressed!();
-            },
-      style: IconButton.styleFrom(
-        minimumSize: const Size(44, 44),
-        maximumSize: const Size(44, 44),
-        padding: EdgeInsets.zero,
-        backgroundColor: scheme.surfaceContainer,
-        foregroundColor: scheme.onSurface,
-        disabledBackgroundColor: scheme.surfaceContainer.withValues(alpha: 0.5),
-        disabledForegroundColor: scheme.onSurfaceVariant.withValues(alpha: 0.4),
-        shape: const CircleBorder(),
+    final tokens = theme.extension<OverloadTokens>();
+    final enabled = onPressed != null;
+    // Pad key (`.pad-btn`): a rectangular keycap with a 2px bottom edge.
+    final button = Opacity(
+      opacity: enabled ? 1 : 0.45,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: enabled
+              ? () {
+                  Haptics.tap();
+                  onPressed!();
+                }
+              : null,
+          child: Container(
+            width: 48,
+            height: 48,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: tokens?.keycap ?? scheme.surfaceContainer,
+              borderRadius: BorderRadius.circular(8),
+              border: Border(
+                left: BorderSide(
+                  color: tokens?.keycapBorder ?? scheme.outlineVariant,
+                ),
+                right: BorderSide(
+                  color: tokens?.keycapBorder ?? scheme.outlineVariant,
+                ),
+                top: BorderSide(
+                  color: tokens?.keycapBorder ?? scheme.outlineVariant,
+                ),
+                bottom: BorderSide(
+                  color: tokens?.keycapBorder ?? scheme.outlineVariant,
+                  width: 2,
+                ),
+              ),
+            ),
+            child: Icon(icon, size: 20, color: scheme.onSurface),
+          ),
+        ),
       ),
-      icon: Icon(icon, size: 20),
+    );
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: tooltip,
+      excludeSemantics: true,
+      child: tooltip == null
+          ? button
+          : Tooltip(message: tooltip!, child: button),
     );
   }
 }

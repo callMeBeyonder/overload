@@ -10,9 +10,12 @@ import '../state/providers.dart';
 import 'active_workout_screen.dart';
 import 'exercise_library_screen.dart';
 import 'routine_editor_screen.dart';
+import 'widgets/bottom_insets.dart';
 import 'widgets/common.dart';
 import 'widgets/focus_controls.dart';
+import 'widgets/horizontal_edge_fade.dart';
 import 'widgets/program_groups.dart';
+import 'widgets/tactile.dart';
 
 /// Starts a workout for [routine], guarding against double-taps via
 /// [starting] and applying state changes through [mutate] (the owning
@@ -96,6 +99,21 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
   String _query = '';
   String? _selectedFolder;
 
+  final Map<String, GlobalKey> _folderTabKeys = <String, GlobalKey>{};
+
+  String _folderTabKey(String? folder) => folder ?? '__all__';
+
+  void _scrollFolderTabIntoView(String? folder) {
+    final context = _folderTabKeys[_folderTabKey(folder)]?.currentContext;
+    if (context == null) return;
+    Scrollable.ensureVisible(
+      context,
+      alignment: 0.5,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeInOut,
+    );
+  }
+
   @override
   void dispose() {
     _searchController.dispose();
@@ -138,273 +156,294 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
     final routines = ref.watch(routinesProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Routines'),
-        actions: [
-          IconButton(
-            tooltip: 'Exercise library',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const ExerciseLibraryScreen()),
-            ),
-            icon: const Icon(PhosphorIconsRegular.bookOpen),
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _createRoutine,
         icon: const Icon(PhosphorIconsRegular.plus),
         label: const Text('New routine'),
       ),
-      body: routines.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => ErrorState(
-          error: error,
-          onRetry: () => ref.invalidate(routinesProvider),
-        ),
-        data: (items) {
-          if (items.isEmpty) {
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
-              children: [
-                EmptyState(
-                  icon: PhosphorIconsRegular.barbell,
-                  title: 'No routines yet',
-                  message:
-                      'A routine is an ordered list of exercises with sets, rep '
-                      'ranges and rest. Overload uses it to prescribe each '
-                      'workout.',
-                  action: FilledButton.icon(
-                    onPressed: _createRoutine,
-                    icon: const Icon(PhosphorIconsRegular.plus),
-                    label: const Text('Create a routine'),
+      body: SafeArea(
+        bottom: false,
+        child: routines.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, _) => ErrorState(
+            error: error,
+            onRetry: () => ref.invalidate(routinesProvider),
+          ),
+          data: (items) {
+            if (items.isEmpty) {
+              return ListView(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
+                children: [
+                  ScreenHeader(
+                    kicker: 'Rotation & programs',
+                    title: 'Routines',
+                    action: KeycapButton(
+                      label: 'LIB',
+                      icon: PhosphorIconsRegular.bookOpen,
+                      semanticLabel: 'Exercise library',
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const ExerciseLibraryScreen(),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 16),
+                  EmptyState(
+                    icon: PhosphorIconsRegular.barbell,
+                    title: 'No routines yet',
+                    message:
+                        'A routine is an ordered list of exercises with sets, rep '
+                        'ranges and rest. Overload uses it to prescribe each '
+                        'workout.',
+                    action: FilledButton.icon(
+                      onPressed: _createRoutine,
+                      icon: const Icon(PhosphorIconsRegular.plus),
+                      label: const Text('Create a routine'),
+                    ),
+                  ),
+                ],
+              );
+            }
+            final grouped = groupRoutines(items);
+            final hasPrograms = grouped.programs.isNotEmpty;
+            final query = _query.trim().toLowerCase();
+            final folders =
+                grouped.personal
+                    .map((routine) => routine.folder)
+                    .whereType<String>()
+                    .toSet()
+                    .toList()
+                  ..sort();
+            final selectedFolder =
+                _selectedFolder != null && folders.contains(_selectedFolder)
+                ? _selectedFolder
+                : null;
+            final visiblePersonal = [
+              for (final routine in grouped.personal)
+                if ((query.isEmpty ||
+                        routine.name.toLowerCase().contains(query)) &&
+                    (selectedFolder == null ||
+                        routine.folder == selectedFolder))
+                  routine,
+            ];
+            final visiblePrograms = [
+              for (final program in grouped.programs)
+                if (query.isEmpty ||
+                    program.displayName.toLowerCase().contains(query))
+                  program,
+            ];
+            Widget padded(Widget child) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: child,
             );
-          }
-          final grouped = groupRoutines(items);
-          final hasPrograms = grouped.programs.isNotEmpty;
-          final query = _query.trim().toLowerCase();
-          final folders =
-              grouped.personal
-                  .map((routine) => routine.folder)
-                  .whereType<String>()
-                  .toSet()
-                  .toList()
-                ..sort();
-          final selectedFolder =
-              _selectedFolder != null && folders.contains(_selectedFolder)
-              ? _selectedFolder
-              : null;
-          final visiblePersonal = [
-            for (final routine in grouped.personal)
-              if ((query.isEmpty ||
-                      routine.name.toLowerCase().contains(query)) &&
-                  (selectedFolder == null || routine.folder == selectedFolder))
-                routine,
-          ];
-          final visiblePrograms = [
-            for (final program in grouped.programs)
-              if (query.isEmpty ||
-                  program.displayName.toLowerCase().contains(query))
-                program,
-          ];
-          return RefreshIndicator(
-            onRefresh: () async {
-              Haptics.medium();
-              ref.invalidate(routinesProvider);
-              await ref.read(routinesProvider.future);
-            },
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 100),
-              children: [
-                ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 48),
-                  child: TextField(
-                    controller: _searchController,
-                    textInputAction: TextInputAction.search,
-                    autocorrect: false,
-                    decoration: InputDecoration(
-                      hintText: 'Search routines and programs',
-                      prefixIcon: const Icon(
-                        PhosphorIconsRegular.magnifyingGlass,
+
+            return RefreshIndicator(
+              onRefresh: () async {
+                Haptics.medium();
+                ref.invalidate(routinesProvider);
+                await ref.read(routinesProvider.future);
+              },
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(0, 10, 0, 100),
+                children: [
+                  padded(
+                    ScreenHeader(
+                      kicker: 'Rotation & programs',
+                      title: 'Routines',
+                      action: KeycapButton(
+                        label: 'LIB',
+                        icon: PhosphorIconsRegular.bookOpen,
+                        semanticLabel: 'Exercise library',
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const ExerciseLibraryScreen(),
+                          ),
+                        ),
                       ),
-                      suffixIcon: _query.isNotEmpty
-                          ? IconButton(
-                              tooltip: 'Clear search',
-                              icon: const Icon(PhosphorIconsRegular.x),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _query = '');
-                              },
-                            )
-                          : null,
-                    ),
-                    onChanged: (value) => setState(() => _query = value),
-                  ),
-                ),
-                if (folders.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final folder in <String?>[null, ...folders]) ...[
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(minHeight: 44),
-                            child: ChoiceChip(
-                              label: Text(folder ?? 'All'),
-                              selected: selectedFolder == folder,
-                              selectedColor: theme.colorScheme.primaryContainer,
-                              materialTapTargetSize:
-                                  MaterialTapTargetSize.padded,
-                              onSelected: (_) {
-                                Haptics.tap();
-                                setState(() => _selectedFolder = folder);
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                        ],
-                      ],
                     ),
                   ),
-                ],
-                const SizedBox(height: 16),
-                if (hasPrograms) ...[
-                  Builder(
-                    builder: (context) {
-                      final scheme = theme.colorScheme;
-                      final surfaceElevated =
-                          theme.extension<OverloadTokens>()?.surfaceElevated ??
-                          scheme.surfaceContainerHigh;
-                      return SizedBox(
-                        height: 44,
-                        child: SegmentedButton<String>(
-                          showSelectedIcon: false,
-                          style: ButtonStyle(
-                            minimumSize: const WidgetStatePropertyAll(
-                              Size.fromHeight(44),
-                            ),
-                            backgroundColor: WidgetStateProperty.resolveWith((
-                              states,
-                            ) {
-                              return states.contains(WidgetState.selected)
-                                  ? surfaceElevated
-                                  : scheme.surfaceContainer;
-                            }),
-                            foregroundColor: WidgetStateProperty.resolveWith((
-                              states,
-                            ) {
-                              return states.contains(WidgetState.selected)
-                                  ? scheme.onSurface
-                                  : scheme.onSurfaceVariant;
-                            }),
-                            side: const WidgetStatePropertyAll(BorderSide.none),
-                            shape: const WidgetStatePropertyAll(
-                              StadiumBorder(),
-                            ),
+                  const SizedBox(height: 14),
+                  padded(
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: TextField(
+                        controller: _searchController,
+                        textInputAction: TextInputAction.search,
+                        autocorrect: false,
+                        decoration: InputDecoration(
+                          hintText: 'Search routines and programs',
+                          prefixIcon: const Icon(
+                            PhosphorIconsRegular.magnifyingGlass,
                           ),
-                          segments: const [
-                            ButtonSegment(
-                              value: 'routines',
-                              label: Text('Routines'),
-                            ),
-                            ButtonSegment(
-                              value: 'programs',
-                              label: Text('Programs'),
-                            ),
+                          suffixIcon: _query.isNotEmpty
+                              ? IconButton(
+                                  tooltip: 'Clear search',
+                                  icon: const Icon(PhosphorIconsRegular.x),
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _query = '');
+                                  },
+                                )
+                              : null,
+                        ),
+                        onChanged: (value) => setState(() => _query = value),
+                      ),
+                    ),
+                  ),
+                  if (folders.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    HorizontalEdgeFade(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Row(
+                          children: [
+                            for (final folder in <String?>[
+                              null,
+                              ...folders,
+                            ]) ...[
+                              ConstrainedBox(
+                                key: _folderTabKeys.putIfAbsent(
+                                  _folderTabKey(folder),
+                                  () => GlobalKey(),
+                                ),
+                                constraints: const BoxConstraints(
+                                  minHeight: 44,
+                                ),
+                                child: ChoiceChip(
+                                  label: Text(folder ?? 'All'),
+                                  selected: selectedFolder == folder,
+                                  selectedColor:
+                                      theme.colorScheme.primaryContainer,
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.padded,
+                                  onSelected: (_) {
+                                    Haptics.tap();
+                                    setState(() => _selectedFolder = folder);
+                                    WidgetsBinding.instance
+                                        .addPostFrameCallback((_) {
+                                          _scrollFolderTabIntoView(folder);
+                                        });
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
                           ],
-                          selected: {_programsOnly ? 'programs' : 'routines'},
-                          onSelectionChanged: (selection) {
-                            Haptics.tap();
-                            setState(
-                              () =>
-                                  _programsOnly = selection.first == 'programs',
-                            );
-                          },
-                        ),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                if (!_programsOnly && visiblePersonal.isNotEmpty) ...[
-                  _Panel(
-                    title: 'Your routines',
-                    trailing: '${visiblePersonal.length}',
-                    rows: [
-                      for (final routine in visiblePersonal)
-                        _RoutineRow(
-                          routine: routine,
-                          starting: _starting.contains(routine.id),
-                          onStart: () => _startRoutine(routine),
-                          onTap: () => _editRoutine(context, ref, routine),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                if (visiblePrograms.isNotEmpty) ...[
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Programs',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall,
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      Text(
-                        '${visiblePrograms.fold<int>(0, (sum, p) => sum + p.days.length)} workouts',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  if (hasPrograms) ...[
+                    padded(
+                      TactileSegmented(
+                        labels: const ['Routines', 'Programs'],
+                        selectedIndex: _programsOnly ? 1 : 0,
+                        onChanged: (index) {
+                          setState(() => _programsOnly = index == 1);
+                        },
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  for (var i = 0; i < visiblePrograms.length; i++) ...[
-                    if (i > 0) const SizedBox(height: 8),
-                    Container(
-                      decoration: calmCardDecoration(theme),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(16),
-                        child: _ProgramRow(
-                          program: visiblePrograms[i],
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => ProgramDetailScreen(
-                                program: visiblePrograms[i],
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                  // While searching, both sections show their matches
+                  // regardless of the segment (the hint promises it).
+                  if ((query.isNotEmpty || !_programsOnly) &&
+                      visiblePersonal.isNotEmpty) ...[
+                    padded(
+                      _Panel(
+                        title: 'Your routines',
+                        trailing: '${visiblePersonal.length}',
+                        rows: [
+                          for (final routine in visiblePersonal)
+                            _RoutineRow(
+                              routine: routine,
+                              starting: _starting.contains(routine.id),
+                              onStart: () => _startRoutine(routine),
+                              onTap: () => _editRoutine(context, ref, routine),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                  if ((query.isNotEmpty || _programsOnly) &&
+                      visiblePrograms.isNotEmpty) ...[
+                    padded(
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Programs',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.8,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            '${visiblePrograms.fold<int>(0, (sum, p) => sum + p.days.length)} workouts',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    for (var i = 0; i < visiblePrograms.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      padded(
+                        Container(
+                          decoration: calmCardDecoration(theme),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: _ProgramRow(
+                              program: visiblePrograms[i],
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => ProgramDetailScreen(
+                                    program: visiblePrograms[i],
+                                  ),
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
-                const SizedBox(height: 14),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Text(
-                    'Routines rotate in the order shown on the Today screen. '
-                    'Tap a program to open its days, or tap a routine to edit it.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      height: 1.45,
+                  const SizedBox(height: 14),
+                  padded(
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        'Routines rotate in the order shown on the Today screen. '
+                        'Mark a routine OUT in its editor to skip it in rotation. '
+                        'Tap a program to open its days, or tap a routine to edit it.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          height: 1.45,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ),
-          );
-        },
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -436,7 +475,11 @@ class _Panel extends StatelessWidget {
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -486,7 +529,28 @@ class _RoutineRow extends ConsumerWidget {
     final summary = ref.watch(routineSummariesProvider).value?[routine.id];
     final exerciseCount = summary?.exerciseCount;
     final setCount = summary?.totalSets;
-    final firstExercises = summary?.exerciseNames.take(3);
+    final exerciseNames = summary?.exerciseNames ?? const <String>[];
+    // First two names plus a "+N more" tail: joining three names and
+    // letting the line ellipsize cuts mid-word ("Bench P…"). Non-breaking
+    // spaces keep "+N more" and the counts together when wrapping, and a
+    // length budget drops to the first name only when even two long names
+    // won't fit the two-line meta slot.
+    const nbsp = ' ';
+    final countsText = (exerciseCount != null && setCount != null)
+        ? '$exerciseCount${nbsp}ex · $setCount${nbsp}sets'
+        : null;
+    var metaText = [
+      if (exerciseNames.isNotEmpty) exerciseNames.take(2).join(' · '),
+      if (exerciseNames.length > 2) '+${exerciseNames.length - 2}${nbsp}more',
+      ?countsText,
+    ].join('  ·  ');
+    if (metaText.length > 84 && exerciseNames.isNotEmpty) {
+      metaText = [
+        exerciseNames.first,
+        if (exerciseNames.length > 1) '+${exerciseNames.length - 1}${nbsp}more',
+        ?countsText,
+      ].join('  ·  ');
+    }
     final isNext =
         ref.watch(todayProvider).value?.next?.routine.id == routine.id;
 
@@ -510,26 +574,37 @@ class _RoutineRow extends ConsumerWidget {
                           style: theme.textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w700,
                             fontSize: 15,
+                            color: routine.inRotation
+                                ? null
+                                : scheme.onSurfaceVariant,
                           ),
                         ),
                       ),
                       if (isNext) ...[
                         const SizedBox(width: 7),
-                        InfoPill(label: 'NEXT', color: scheme.primary),
+                        InfoPill(label: 'NEXT', color: scheme.secondary),
+                      ],
+                      if (!routine.inRotation) ...[
+                        const SizedBox(width: 7),
+                        const InfoPill(label: 'OUT'),
                       ],
                     ],
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    [
-                      if (firstExercises != null && firstExercises.isNotEmpty)
-                        firstExercises.join(' · '),
-                      if (exerciseCount != null && setCount != null)
-                        '$exerciseCount ex · $setCount sets',
-                    ].join('  ·  '),
-                    maxLines: 1,
+                    metaText,
+                    // Two lines: names + "+N more" + counts don't fit one
+                    // phone line, and wrapping between segments reads far
+                    // better than an ellipsis mid-word.
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall,
+                    style: TextStyle(
+                      fontFamily: AppTheme.monoFontFamily,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: 0.2,
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
@@ -545,22 +620,12 @@ class _RoutineRow extends ConsumerWidget {
                 ),
               )
             else
-              IconButton(
-                tooltip: 'Start ${routine.name}',
+              KeycapButton(
+                label: '',
+                icon: PhosphorIconsFill.play,
+                semanticLabel: 'Start ${routine.name}',
+                variant: isNext ? KeycapVariant.orange : KeycapVariant.normal,
                 onPressed: onStart,
-                style: IconButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                  maximumSize: const Size(48, 48),
-                  padding: EdgeInsets.zero,
-                  backgroundColor: isNext
-                      ? scheme.primaryContainer
-                      : scheme.surfaceContainer,
-                  foregroundColor: isNext
-                      ? scheme.onPrimaryContainer
-                      : scheme.onSurface,
-                  shape: const CircleBorder(),
-                ),
-                icon: const Icon(PhosphorIconsFill.play, size: 20),
               ),
           ],
         ),
@@ -586,16 +651,26 @@ class _ProgramRow extends StatelessWidget {
         child: Row(
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
               decoration: BoxDecoration(
-                color: scheme.surfaceContainer,
+                color:
+                    theme.extension<OverloadTokens>()?.keycap ??
+                    scheme.surfaceContainer,
+                border: Border.all(
+                  color:
+                      theme.extension<OverloadTokens>()?.keycapBorder ??
+                      scheme.outlineVariant,
+                ),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
                 program.code,
-                style: theme.textTheme.labelSmall?.copyWith(
+                style: TextStyle(
+                  fontFamily: AppTheme.monoFontFamily,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.3,
                   color: scheme.onSurface,
-                  fontWeight: FontWeight.w700,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
@@ -622,16 +697,25 @@ class _ProgramRow extends StatelessWidget {
                     ].join(' · '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall,
+                    style: TextStyle(
+                      fontFamily: AppTheme.monoFontFamily,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: 0.2,
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
             ),
             Text(
-              '${program.days.length} wo',
-              style: theme.textTheme.bodySmall?.copyWith(
+              '${program.days.length} WO ›',
+              style: TextStyle(
+                fontFamily: AppTheme.monoFontFamily,
+                fontSize: 10.5,
                 fontWeight: FontWeight.w700,
-                color: scheme.onSurface,
+                letterSpacing: 0.4,
+                color: scheme.onSurfaceVariant,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
@@ -686,7 +770,12 @@ class _ProgramDetailScreenState extends ConsumerState<ProgramDetailScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(program.displayName)),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          12,
+          16,
+          BottomPadding.of(context, minimum: 32),
+        ),
         children: [
           if (program.name.startsWith('JN ') || program.name.startsWith('FF '))
             Text(
@@ -800,7 +889,7 @@ class _DayRow extends ConsumerWidget {
                     ),
                     decoration: BoxDecoration(
                       color: tagBg,
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
                       tag,
@@ -831,7 +920,13 @@ class _DayRow extends ConsumerWidget {
                         detail.value == null
                             ? 'Loading exercises…'
                             : '${detail.value!.exercises.length} exercises · ${detail.value!.totalSets} sets',
-                        style: theme.textTheme.bodySmall,
+                        style: TextStyle(
+                          fontFamily: AppTheme.monoFontFamily,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w500,
+                          letterSpacing: 0.2,
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),
@@ -847,18 +942,11 @@ class _DayRow extends ConsumerWidget {
                     ),
                   )
                 else
-                  IconButton(
-                    tooltip: 'Start $label',
+                  KeycapButton(
+                    label: '',
+                    icon: PhosphorIconsFill.play,
+                    semanticLabel: 'Start $label',
                     onPressed: onStart,
-                    style: IconButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      maximumSize: const Size(48, 48),
-                      padding: EdgeInsets.zero,
-                      backgroundColor: scheme.surfaceContainer,
-                      foregroundColor: scheme.onSurface,
-                      shape: const CircleBorder(),
-                    ),
-                    icon: const Icon(PhosphorIconsFill.play, size: 20),
                   ),
               ],
             ),

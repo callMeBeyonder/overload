@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../core/phosphor_icons.dart';
 
 import '../../core/haptics.dart';
+import '../../core/theme.dart';
 import '../../domain/models.dart';
 
 /// Shows a snackbar with one neutral haptic cue.
@@ -69,10 +71,19 @@ class SectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(2, 28, 2, 10),
+      padding: const EdgeInsets.fromLTRB(2, 26, 2, 10),
       child: Row(
         children: [
-          Expanded(child: Text(title, style: theme.textTheme.titleSmall)),
+          Expanded(
+            child: Text(
+              title,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.9,
+              ),
+            ),
+          ),
           ?action,
         ],
       ),
@@ -106,8 +117,11 @@ class EmptyState extends StatelessWidget {
             width: 64,
             height: 64,
             decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHigh,
-              shape: BoxShape.circle,
+              color:
+                  theme.extension<OverloadTokens>()?.well ??
+                  theme.colorScheme.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: theme.colorScheme.outlineVariant),
             ),
             child: Icon(
               icon,
@@ -205,11 +219,14 @@ class StatTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // Telemetry cell (`.t-cell`): recessed well, mono label, big mono value.
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(12),
+        color:
+            theme.extension<OverloadTokens>()?.well ??
+            theme.colorScheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: theme.colorScheme.outlineVariant, width: 1),
       ),
       child: Column(
@@ -224,12 +241,13 @@ class StatTile extends StatelessWidget {
               ],
               Expanded(
                 child: Text(
-                  label,
+                  label.toUpperCase(),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.7,
                   ),
                 ),
               ),
@@ -240,10 +258,13 @@ class StatTile extends StatelessWidget {
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.displaySmall?.copyWith(
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.4,
+            style: TextStyle(
+              fontFamily: 'JetBrainsMono',
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.3,
+              color: theme.colorScheme.onSurface,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
         ],
@@ -296,7 +317,10 @@ Future<String?> promptText(
   String? initialValue,
   String hintText = 'Name',
   String confirmLabel = 'Save',
+  TextInputType? keyboardType,
+  List<TextInputFormatter>? inputFormatters,
 }) async {
+  FocusManager.instance.primaryFocus?.unfocus();
   final controller = TextEditingController(text: initialValue);
   final result = await showDialog<String>(
     context: context,
@@ -305,6 +329,8 @@ Future<String?> promptText(
       content: TextField(
         controller: controller,
         autofocus: true,
+        keyboardType: keyboardType,
+        inputFormatters: inputFormatters,
         textCapitalization: TextCapitalization.sentences,
         textInputAction: TextInputAction.done,
         decoration: InputDecoration(hintText: hintText),
@@ -359,6 +385,72 @@ class CountStepper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = theme.extension<OverloadTokens>();
+    Widget padButton(IconData icon, String tooltip, VoidCallback? onPressed) {
+      final enabled = onPressed != null;
+      return Semantics(
+        button: true,
+        enabled: enabled,
+        label: tooltip,
+        excludeSemantics: true,
+        child: Opacity(
+          opacity: enabled ? 1 : 0.45,
+          child: Tooltip(
+            message: tooltip,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: enabled
+                    ? () {
+                        Haptics.tap();
+                        onPressed();
+                      }
+                    : null,
+                child: Container(
+                  width: 44,
+                  height: 44,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: tokens?.keycap ?? theme.colorScheme.surfaceContainer,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border(
+                      left: BorderSide(
+                        color:
+                            tokens?.keycapBorder ??
+                            theme.colorScheme.outlineVariant,
+                      ),
+                      right: BorderSide(
+                        color:
+                            tokens?.keycapBorder ??
+                            theme.colorScheme.outlineVariant,
+                      ),
+                      top: BorderSide(
+                        color:
+                            tokens?.keycapBorder ??
+                            theme.colorScheme.outlineVariant,
+                      ),
+                      bottom: BorderSide(
+                        color:
+                            tokens?.keycapBorder ??
+                            theme.colorScheme.outlineVariant,
+                        width: 2,
+                      ),
+                    ),
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 18,
+                    color: theme.colorScheme.onSurface,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Row(
       children: [
         Expanded(
@@ -369,25 +461,29 @@ class CountStepper extends StatelessWidget {
             ),
           ),
         ),
-        IconButton(
-          tooltip: 'Decrease',
-          onPressed: value > min ? () => onChanged(value - 1) : null,
-          icon: const Icon(PhosphorIconsRegular.minusCircle),
+        padButton(
+          PhosphorIconsRegular.minus,
+          'Decrease',
+          value > min ? () => onChanged(value - 1) : null,
         ),
         SizedBox(
-          width: 52,
+          width: 56,
           child: Text(
             suffix == null ? '$value' : '$value $suffix',
             textAlign: TextAlign.center,
-            style: theme.textTheme.titleMedium?.copyWith(
+            style: TextStyle(
+              fontFamily: AppTheme.monoFontFamily,
+              fontSize: 17,
               fontWeight: FontWeight.w800,
+              color: theme.colorScheme.onSurface,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
         ),
-        IconButton(
-          tooltip: 'Increase',
-          onPressed: value < max ? () => onChanged(value + 1) : null,
-          icon: const Icon(PhosphorIconsRegular.plusCircle),
+        padButton(
+          PhosphorIconsRegular.plus,
+          'Increase',
+          value < max ? () => onChanged(value + 1) : null,
         ),
       ],
     );
@@ -417,12 +513,20 @@ class InfoPill extends StatelessWidget {
           : Color.lerp(foreground, const Color(0xFFFFFFFF), 0.22)!;
     }
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: color == null
-            ? theme.colorScheme.surfaceContainer
-            : foreground.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(999),
+            ? (theme.extension<OverloadTokens>()?.keycap ??
+                  theme.colorScheme.surfaceContainer)
+            : foreground.withValues(alpha: 0.12),
+        border: color == null
+            ? Border.all(
+                color:
+                    theme.extension<OverloadTokens>()?.keycapBorder ??
+                    theme.colorScheme.outlineVariant,
+              )
+            : null,
+        borderRadius: BorderRadius.circular(4),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

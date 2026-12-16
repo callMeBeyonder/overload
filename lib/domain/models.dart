@@ -121,6 +121,7 @@ class Routine extends Equatable {
     required this.name,
     this.position = 0,
     this.folder,
+    this.inRotation = true,
   });
 
   final int id;
@@ -128,23 +129,29 @@ class Routine extends Equatable {
   final int position;
   final String? folder;
 
+  /// Whether Today’s automatic rotation may pick this routine next.
+  /// Excluded routines remain manually startable everywhere.
+  final bool inRotation;
+
   Routine copyWith({
     int? id,
     String? name,
     int? position,
     String? folder,
     bool clearFolder = false,
+    bool? inRotation,
   }) {
     return Routine(
       id: id ?? this.id,
       name: name ?? this.name,
       position: position ?? this.position,
       folder: clearFolder ? null : (folder ?? this.folder),
+      inRotation: inRotation ?? this.inRotation,
     );
   }
 
   @override
-  List<Object?> get props => [id, name, position, folder];
+  List<Object?> get props => [id, name, position, folder, inRotation];
 }
 
 class RoutineExercise extends Equatable {
@@ -159,6 +166,7 @@ class RoutineExercise extends Equatable {
     required this.restSeconds,
     this.supersetGroup,
     this.autoWarmups = false,
+    this.suggestedRestSeconds,
   });
 
   final int id;
@@ -172,6 +180,13 @@ class RoutineExercise extends Equatable {
   final int? supersetGroup;
   final bool autoWarmups;
 
+  /// Rest learned from actual rests taken on this routine exercise
+  /// (EMA snapped to 15s). Null until observed — or after the prescription
+  /// is edited by hand. Effective rest is this ?? [restSeconds].
+  final int? suggestedRestSeconds;
+
+  int get effectiveRestSeconds => suggestedRestSeconds ?? restSeconds;
+
   RoutineExercise copyWith({
     int? id,
     int? routineId,
@@ -184,6 +199,8 @@ class RoutineExercise extends Equatable {
     int? supersetGroup,
     bool clearSupersetGroup = false,
     bool? autoWarmups,
+    int? suggestedRestSeconds,
+    bool clearSuggestedRest = false,
   }) {
     return RoutineExercise(
       id: id ?? this.id,
@@ -198,6 +215,9 @@ class RoutineExercise extends Equatable {
           ? null
           : (supersetGroup ?? this.supersetGroup),
       autoWarmups: autoWarmups ?? this.autoWarmups,
+      suggestedRestSeconds: clearSuggestedRest
+          ? null
+          : (suggestedRestSeconds ?? this.suggestedRestSeconds),
     );
   }
 
@@ -213,6 +233,7 @@ class RoutineExercise extends Equatable {
     restSeconds,
     supersetGroup,
     autoWarmups,
+    suggestedRestSeconds,
   ];
 }
 
@@ -229,6 +250,8 @@ class RoutineExerciseView extends Equatable {
   int get repMin => routineExercise.repMin;
   int get repMax => routineExercise.repMax;
   int get restSeconds => routineExercise.restSeconds;
+  int get effectiveRestSeconds => routineExercise.effectiveRestSeconds;
+  int? get suggestedRestSeconds => routineExercise.suggestedRestSeconds;
   int? get supersetGroup => routineExercise.supersetGroup;
   bool get autoWarmups => routineExercise.autoWarmups;
 
@@ -284,6 +307,7 @@ class SessionExercise extends Equatable {
     this.whyJson,
     this.supersetGroup,
     this.metricType = MetricType.loadReps,
+    this.routineExerciseId,
   });
 
   final int id;
@@ -300,6 +324,10 @@ class SessionExercise extends Equatable {
   final int? supersetGroup;
   final String metricType;
 
+  /// The routine-exercise row this session exercise was snapshotted from
+  /// (null for sessions started before it was recorded).
+  final int? routineExerciseId;
+
   SessionExercise copyWith({
     int? id,
     int? sessionId,
@@ -315,6 +343,7 @@ class SessionExercise extends Equatable {
     int? supersetGroup,
     bool clearSupersetGroup = false,
     String? metricType,
+    int? routineExerciseId,
   }) {
     return SessionExercise(
       id: id ?? this.id,
@@ -332,6 +361,7 @@ class SessionExercise extends Equatable {
           ? null
           : (supersetGroup ?? this.supersetGroup),
       metricType: metricType ?? this.metricType,
+      routineExerciseId: routineExerciseId ?? this.routineExerciseId,
     );
   }
 
@@ -350,6 +380,7 @@ class SessionExercise extends Equatable {
     whyJson,
     supersetGroup,
     metricType,
+    routineExerciseId,
   ];
 }
 

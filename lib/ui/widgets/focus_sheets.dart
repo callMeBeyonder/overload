@@ -5,10 +5,12 @@ import '../../core/format.dart';
 import '../../core/haptics.dart';
 import '../../domain/autoprogression.dart';
 import '../../domain/equipment.dart';
+import '../../core/theme.dart';
 import '../../domain/models.dart';
 import 'app_sheet.dart';
 import 'bottom_insets.dart';
 import 'focus_controls.dart';
+import 'tactile.dart';
 
 class TargetEdit {
   const TargetEdit({
@@ -127,7 +129,9 @@ class _StartingWeightSheetState extends State<_StartingWeightSheet> {
         (snapped - _weight!).abs() >= 0.001;
     return SingleChildScrollView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: EdgeInsets.fromLTRB(20, 2, 20, 24 + bottomControlInset(context)),
+      // Top padding clears the sheet's rounded top corners + orange edge
+      // so header tiles don't clip under the border.
+      padding: EdgeInsets.fromLTRB(20, 14, 20, 24 + bottomControlInset(context)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -139,12 +143,19 @@ class _StartingWeightSheetState extends State<_StartingWeightSheet> {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: scheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(16),
+                  color:
+                      theme.extension<OverloadTokens>()?.keycap ??
+                      scheme.surfaceContainer,
+                  border: Border.all(
+                    color:
+                        theme.extension<OverloadTokens>()?.keycapBorder ??
+                        scheme.outlineVariant,
+                  ),
+                  borderRadius: BorderRadius.circular(8),
                 ),
                 child: Icon(
                   PhosphorIconsRegular.barbell,
-                  color: scheme.onPrimaryContainer,
+                  color: scheme.onSurface,
                 ),
               ),
               const SizedBox(width: 12),
@@ -152,6 +163,15 @@ class _StartingWeightSheetState extends State<_StartingWeightSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Text(
+                      'ONE-TIME SETUP',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.primary,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.9,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
                     Text(
                       'Set a starting weight',
                       style: theme.textTheme.titleLarge?.copyWith(
@@ -188,7 +208,10 @@ class _StartingWeightSheetState extends State<_StartingWeightSheet> {
             onChanged: _sync,
             onSubmitted: (_) {
               final weight = _normalizedWeight();
-              if (weight != null) Navigator.pop(context, weight);
+              if (weight != null) {
+                Haptics.success();
+                Navigator.pop(context, weight);
+              }
             },
             style: theme.textTheme.headlineSmall?.copyWith(
               fontWeight: FontWeight.w800,
@@ -241,13 +264,17 @@ class _StartingWeightSheetState extends State<_StartingWeightSheet> {
             runSpacing: 7,
             children: [
               for (final value in _suggestions)
-                ActionChip(
-                  materialTapTargetSize: MaterialTapTargetSize.padded,
-                  label: Text(formatWeight(value)),
-                  onPressed: () {
-                    _controller.text = formatWeight(value);
-                    setState(() => _weight = value);
-                  },
+                // IntrinsicWidth: KeycapButton's centered container would
+                // otherwise expand to the Wrap's full width per chip.
+                IntrinsicWidth(
+                  child: KeycapButton(
+                    label: formatWeight(value),
+                    semanticLabel: '${formatWeight(value)} kg',
+                    onPressed: () {
+                      _controller.text = formatWeight(value);
+                      setState(() => _weight = value);
+                    },
+                  ),
                 ),
             ],
           ),
@@ -255,7 +282,7 @@ class _StartingWeightSheetState extends State<_StartingWeightSheet> {
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: calmCardDecoration(theme),
+            decoration: tactileWellDecoration(theme, radius: 8),
             child: Text(
               equipmentNote(exercise.equipment),
               style: theme.textTheme.bodySmall?.copyWith(
@@ -264,17 +291,16 @@ class _StartingWeightSheetState extends State<_StartingWeightSheet> {
             ),
           ),
           const SizedBox(height: 18),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: _normalizedWeight() == null
-                  ? null
-                  : () => Navigator.pop(context, _normalizedWeight()),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(52),
-              ),
-              child: const Text('Use this starting weight'),
-            ),
+          EngageButton(
+            label: 'Use this starting weight',
+            onPressed: _normalizedWeight() == null
+                ? null
+                : () {
+                    final weight = _normalizedWeight();
+                    if (weight == null) return;
+                    Haptics.success();
+                    Navigator.pop(context, weight);
+                  },
           ),
         ],
       ),
@@ -396,7 +422,9 @@ class _TargetEditorSheetState extends State<_TargetEditorSheet> {
     final scheme = theme.colorScheme;
     final exercise = widget.exercise;
     return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(20, 2, 20, 24 + bottomControlInset(context)),
+      // Top padding clears the sheet's rounded top corners + orange edge
+      // so header tiles don't clip under the border.
+      padding: EdgeInsets.fromLTRB(20, 14, 20, 24 + bottomControlInset(context)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -489,17 +517,11 @@ class _TargetEditorSheetState extends State<_TargetEditorSheet> {
             ),
           ),
           const SizedBox(height: 18),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: () => Navigator.pop(
-                context,
-                TargetEdit(weight: _normalizedWeight(), reps: _reps, rir: _rir),
-              ),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(52),
-              ),
-              child: const Text('Save target'),
+          EngageButton(
+            label: 'Save target',
+            onPressed: () => Navigator.pop(
+              context,
+              TargetEdit(weight: _normalizedWeight(), reps: _reps, rir: _rir),
             ),
           ),
         ],
@@ -615,7 +637,7 @@ class _AdjustmentSheet extends StatelessWidget {
           decoration: BoxDecoration(
             color: scheme.tertiaryContainer,
             border: Border.all(color: scheme.tertiary, width: 1),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(8),
           ),
           child: Text(
             adjustment.detail,
@@ -687,17 +709,10 @@ class _AdjustmentSheet extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 18),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton(
-            onPressed: () => Navigator.pop(context, AdjustmentDecision.accept),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
-            ),
-            child: Text(
+        EngageButton(
+          label:
               'Use ${_compactTarget(adjustment.adjusted)} for set $nextSetNumber',
-            ),
-          ),
+          onPressed: () => Navigator.pop(context, AdjustmentDecision.accept),
         ),
         const SizedBox(height: 8),
         SizedBox(
@@ -756,8 +771,13 @@ class _TargetBox extends StatelessWidget {
           Text(
             '${target.weight == null ? '—' : formatWeight(target.weight)} × '
             '${target.reps}',
-            style: theme.textTheme.titleMedium?.copyWith(
+            style: TextStyle(
+              fontFamily: AppTheme.monoFontFamily,
+              fontSize: 19,
               fontWeight: FontWeight.w800,
+              letterSpacing: -0.3,
+              color: scheme.onSurface,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
           const SizedBox(height: 1),

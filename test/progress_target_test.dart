@@ -64,7 +64,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Planned deload this week'), findsOneWidget);
-    expect(find.text('6 reps'), findsNWidgets(3));
+    // Uniform per-set targets now collapse into one summary row instead
+    // of repeating "6 reps" once per set.
+    expect(find.textContaining('6 reps @ 4 RIR'), findsOneWidget);
     expect(find.text('10 reps'), findsNothing);
   });
 }

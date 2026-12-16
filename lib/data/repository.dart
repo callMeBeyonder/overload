@@ -316,6 +316,7 @@ class GymRepository {
       name: row.name,
       position: row.position,
       folder: row.folder,
+      inRotation: row.inRotation,
     );
   }
 
@@ -331,6 +332,7 @@ class GymRepository {
       restSeconds: row.restSeconds,
       supersetGroup: row.supersetGroup,
       autoWarmups: row.autoWarmups,
+      suggestedRestSeconds: row.suggestedRestSeconds,
     );
   }
 
@@ -364,6 +366,7 @@ class GymRepository {
       metricType: row.metricType == 'load_reps'
           ? MetricType.loadReps
           : row.metricType,
+      routineExerciseId: row.routineExerciseId,
     );
   }
 
@@ -752,6 +755,13 @@ class GymRepository {
         .write(RoutinesCompanion(folder: Value(value)));
   }
 
+  /// Includes or excludes [routineId] from Today’s automatic rotation.
+  /// The routine itself is untouched and stays manually startable.
+  Future<void> setRoutineInRotation(int routineId, bool inRotation) async {
+    await (db.update(db.routines)..where((table) => table.id.equals(routineId)))
+        .write(RoutinesCompanion(inRotation: Value(inRotation)));
+  }
+
   Future<void> deleteRoutine(int id) async {
     await db.transaction(() async {
       await (db.update(db.workoutSessions)
@@ -969,6 +979,12 @@ class GymRepository {
     Object? supersetGroup = _supersetUnset,
     bool? autoWarmups,
   }) async {
+    // A hand-edited rest prescription invalidates the learned suggestion:
+    // it was learned against the old prescription.
+    final current = await (db.select(
+      db.routineExercises,
+    )..where((table) => table.id.equals(id))).getSingleOrNull();
+    final restChanged = current != null && current.restSeconds != restSeconds;
     await (db.update(
       db.routineExercises,
     )..where((table) => table.id.equals(id))).write(
@@ -977,6 +993,9 @@ class GymRepository {
         repMin: Value(repMin),
         repMax: Value(repMax),
         restSeconds: Value(restSeconds),
+        suggestedRestSeconds: restChanged
+            ? const Value(null)
+            : const Value.absent(),
         supersetGroup: supersetGroup == _supersetUnset
             ? const Value.absent()
             : Value(supersetGroup as int?),
@@ -985,6 +1004,32 @@ class GymRepository {
             : Value(autoWarmups),
       ),
     );
+  }
+
+  /// Records one actually-taken rest and folds it into the learned
+  /// suggestion for this routine exercise: an exponential average slowly
+  /// pulled toward observed rests, snapped to 15s steps and clamped to
+  /// 30–360s. Observations are clamped to 15–600s before blending.
+  Future<void> recordRestObservation(
+    int routineExerciseId,
+    int actualSeconds,
+  ) async {
+    final clamped = actualSeconds.clamp(15, 600);
+    int snap(int value) => (value / 15).round().clamp(2, 24) * 15;
+    await db.transaction(() async {
+      final row =
+          await (db.select(db.routineExercises)
+                ..where((table) => table.id.equals(routineExerciseId)))
+              .getSingleOrNull();
+      if (row == null) return;
+      final current = row.suggestedRestSeconds;
+      final next = current == null
+          ? snap(clamped)
+          : snap((current * 0.7 + clamped * 0.3).round());
+      await (db.update(db.routineExercises)
+            ..where((table) => table.id.equals(routineExerciseId)))
+          .write(RoutineExercisesCompanion(suggestedRestSeconds: Value(next)));
+    });
   }
 
   Future<void> removeRoutineExercise(int id) async {
@@ -1050,17 +1095,34 @@ class GymRepository {
     return row == null ? null : _mapSession(row);
   }
 
+  /// The routine Today offers next: the first routine after the last
+  /// completed one (wrapping around) that is marked in-rotation. If every
+  /// routine is excluded, falls back to the plain rotation over all
+  /// routines so Today never dead-ends on an empty pick.
   Future<Routine?> _nextRoutine(List<Routine> routines) async {
     if (routines.isEmpty) return null;
     final last = await getLastCompletedSession();
-    var nextIndex = 0;
-    if (last?.routineId != null) {
-      final lastIndex = routines.indexWhere(
-        (routine) => routine.id == last!.routineId,
+    if (last?.routineId == null) {
+      return routines.firstWhere(
+        (routine) => routine.inRotation,
+        orElse: () => routines.first,
       );
-      if (lastIndex >= 0) nextIndex = (lastIndex + 1) % routines.length;
     }
-    return routines[nextIndex];
+    final lastIndex = routines.indexWhere(
+      (routine) => routine.id == last!.routineId,
+    );
+    if (lastIndex < 0) {
+      return routines.firstWhere(
+        (routine) => routine.inRotation,
+        orElse: () => routines.first,
+      );
+    }
+    for (var step = 1; step <= routines.length; step++) {
+      final candidate = routines[(lastIndex + step) % routines.length];
+      if (candidate.inRotation) return candidate;
+    }
+    // Every routine is excluded: plain rotation fallback.
+    return routines[(lastIndex + 1) % routines.length];
   }
 
   Future<WorkoutPreview?> getNextWorkoutPreview({DateTime? now}) async {
@@ -1393,7 +1455,8 @@ class GymRepository {
                 plannedSets: Value(routineExercise.sets),
                 repMin: Value(routineExercise.repMin),
                 repMax: Value(routineExercise.repMax),
-                restSeconds: Value(routineExercise.restSeconds),
+                restSeconds: Value(routineExercise.effectiveRestSeconds),
+                routineExerciseId: Value(routineExercise.id),
                 equipment: Value(item.routineExercise.exercise.equipment.name),
                 rirTarget: Value(
                   item.nextRirs.isEmpty ? 2 : item.nextRirs.first,

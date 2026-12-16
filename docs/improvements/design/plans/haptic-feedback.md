@@ -1,155 +1,303 @@
-# Fix: Key results happen in silence
+# Fix: Saves and errors during a workout can feel silent or indistinct
 
 > Follow the steps in order. Run every check. If anything in "STOP if"
 > happens, stop and report instead of improvising.
 
 - **Link**: https://flutterpro.design/details/md/haptic-feedback
-- **Needs new dependency**: none. The app already wraps `HapticFeedback` in `lib/core/haptics.dart`; reuse it instead of adding a second haptics package.
+- **Needs new dependency**: none
 
 ## Why
 
-The app already buzzes on some workout taps, but most results do not: snackbars appear silently, bottom sheets open without a cue, pull-to-refresh starts with no feedback, and the rest-notification switch flips silently. The best haptic experience is one users are not conscious of but miss when it is gone. This plan gives every key moment one consistent cue.
+The app feels flat when taps and results happen in silence. A subtle haptic vibration on a tab switch, a successful submit or an error makes the app feel responsive in the hand.
+
+Most navigation and toggles already use `Haptics`, but workout errors currently use the same neutral tap as informational messages, and several successful saves finish without a success cue. Starting-weight selection and exercise-filter selection are also silent.
 
 ## Where
 
-The existing helper:
-
 ```dart
-// lib/core/haptics.dart:5
-class Haptics {
-  const Haptics._();
-
-  static void tap() => HapticFeedback.selectionClick();
-
-  static void light() => HapticFeedback.lightImpact();
-
-  static void medium() => HapticFeedback.mediumImpact();
-
-  static void success() => HapticFeedback.mediumImpact();
-
-  static void warning() => HapticFeedback.heavyImpact();
+// lib/ui/active_workout_screen.dart:487 — current
+void _showMessage(String message) {
+  if (!mounted) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  messenger?.hideCurrentSnackBar();
+  Haptics.tap();
+  messenger?.showSnackBar(SnackBar(content: Text(message)));
 }
 ```
 
-Moments without a cue:
+```dart
+// lib/ui/active_workout_screen.dart:853 — current
+if (mounted) _showMessage('Target updated.');
+```
 
-- **Snackbars (25):** every `showSnackBar` call in `lib/ui/active_workout_screen.dart` (358), `equipment_screen.dart` (117), `exercise_editor_screen.dart` (284), `exercise_library_screen.dart` (47, 58, 78, 83), `history_screen.dart` (44), `routines_screen.dart` (41, 56, 75, 83), `routine_editor_screen.dart` (33, 61, 92, 121, 141, 170), `settings_screen.dart` (27, 339, 342), `today_screen.dart` (57, 65, 120, 133).
-- **Bottom sheets (8):** `active_workout_screen.dart:1958`, `routine_editor_screen.dart:76, 101`, `today_screen.dart:139`, `widgets/focus_sheets.dart:30, 287, 510`, `widgets/auto_explanation_sheet.dart:40`.
-- **Pull to refresh (6):** `exercise_library_screen.dart:170`, `history_screen.dart:94`, `progress_screen.dart:178`, `routines_screen.dart:142`, `routine_editor_screen.dart:239`, `today_screen.dart:186`.
-- **Notifications switch (1):** `settings_screen.dart:141`, handled by `_setNotifications` at `settings_screen.dart:16`.
+```dart
+// lib/ui/active_workout_screen.dart:1039 — current
+_showMessage('Set updated.');
+```
+
+```dart
+// lib/ui/active_workout_screen.dart:1398 — current
+Future<void> _finishWorkout() async {
+  setState(() => _finishing = true);
+  try {
+    if (!await _persistAll()) {
+      setState(() => _finishing = false);
+      _showMessage('Some sets could not be saved. Workout was not finished.');
+      return;
+    }
+    await _captureSessionPrs();
+    await ref.read(repositoryProvider).finishWorkout(widget.sessionId);
+    ref.read(workoutVersionProvider.notifier).bump();
+    await _notifications.cancelRestDone();
+    if (!mounted) return;
+    _leaveScreen(true);
+  } catch (error) {
+    if (!mounted) return;
+    setState(() => _finishing = false);
+    _showMessage('Could not finish workout: $error');
+  }
+}
+```
+
+```dart
+// lib/ui/widgets/focus_sheets.dart:183 — current
+TextField(
+  controller: _controller,
+  autofocus: true,
+  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+  textInputAction: TextInputAction.done,
+  onChanged: _sync,
+  onSubmitted: (_) {
+    final weight = _normalizedWeight();
+    if (weight != null) Navigator.pop(context, weight);
+  },
+  // ...
+),
+```
+
+```dart
+// lib/ui/widgets/focus_sheets.dart:269 — current
+child: FilledButton(
+  onPressed: _normalizedWeight() == null
+      ? null
+      : () => Navigator.pop(context, _normalizedWeight()),
+  style: FilledButton.styleFrom(
+    minimumSize: const Size.fromHeight(52),
+  ),
+  child: const Text('Use this starting weight'),
+),
+```
+
+```dart
+// lib/ui/widgets/focus_sheets.dart:244 — current
+for (final value in _suggestions)
+  ActionChip(
+    materialTapTargetSize: MaterialTapTargetSize.padded,
+    label: Text(formatWeight(value)),
+    onPressed: () {
+      _controller.text = formatWeight(value);
+      setState(() => _weight = value);
+    },
+  ),
+```
+
+```dart
+// lib/ui/exercise_library_screen.dart:154 — current
+child: ChoiceChip(
+  label: Text(
+    filter == null ? 'All' : equipmentLabel(filter),
+  ),
+  selected: _equipmentFilter == filter,
+  materialTapTargetSize: MaterialTapTargetSize.padded,
+  onSelected: (selected) {
+    setState(
+      () => _equipmentFilter = selected ? filter : null,
+    );
+  },
+),
+```
+
+The following `_showMessage` calls are errors or blocked actions and must use the new error helper. Current call sites:
+
+```dart
+// lib/ui/active_workout_screen.dart — current error/blocked call sites
+_showMessage('Could not save this set: $error');                 // lines 471, 648
+_showMessage('Could not save the starting weight: $error');     // line 703
+_showMessage('Could not save the target: $error');              // line 800
+_showMessage('Enter at least one rep before logging this set.'); // line 888
+_showMessage('Could not log this set: $error');                 // line 913
+_showMessage('Could not update this set: $error');              // line 1025
+_showMessage(                                                  // line 1333
+  'Log at least one set before finishing. Use Discard to cancel this '
+  'workout.',
+);
+_showMessage('Some sets could not be saved. Workout was not finished.'); // line 1403
+_showMessage('Could not finish workout: $error');               // line 1415
+_showMessage('Could not discard workout: $error');              // line 1457
+_showMessage('Some sets could not be saved. Please try leaving again.'); // line 1487
+if (mounted) _showMessage(error.message);                      // line 2499
+if (mounted) _showMessage('Could not replace exercise: $error'); // line 2502
+_showMessage('Could not add warm-up sets: $error');             // line 2569
+```
 
 ## The fix
 
-Use one haptic per moment: a neutral tap for results and toggles, light for opening a sheet, medium for a refresh trigger.
+Reuse the existing `Haptics` helper in `lib/core/haptics.dart`; it already provides `tap`, `light`, `medium`, `success`, and `warning`. No package is needed.
 
-### 1. Add one snackbar helper
-
-In `lib/ui/widgets/common.dart`, add the import:
+Keep `_showMessage` for neutral information, and add `_showError` for failures and blocked actions:
 
 ```dart
-import '../../core/haptics.dart';
-```
-
-Add this function near the other shared helpers:
-
-```dart
-/// Shows a snackbar with one neutral haptic cue.
-void showAppSnackBar(BuildContext context, SnackBar snackBar) {
+// target — lib/ui/active_workout_screen.dart
+void _showMessage(String message) {
+  if (!mounted) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  messenger?.hideCurrentSnackBar();
   Haptics.tap();
-  ScaffoldMessenger.of(context).showSnackBar(snackBar);
+  messenger?.showSnackBar(SnackBar(content: Text(message)));
+}
+
+void _showError(String message) {
+  if (!mounted) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  messenger?.hideCurrentSnackBar();
+  Haptics.warning();
+  messenger?.showSnackBar(SnackBar(content: Text(message)));
 }
 ```
 
-Then replace every `ScaffoldMessenger.of(context).showSnackBar(` in `lib/ui/` with `showAppSnackBar(context, ` (the argument list is otherwise unchanged). Ensure each changed file imports `widgets/common.dart` if it does not already; several already do.
-
-At `lib/ui/active_workout_screen.dart:358`, the messenger is captured in a local variable, so write:
+Replace every error/blocked call listed above with `_showError`, keeping the message text unchanged. Keep these neutral calls unchanged:
 
 ```dart
-    Haptics.tap();
-    messenger?.showSnackBar(SnackBar(content: Text(message)));
+_showMessage('Logged sets keep their original target. Edit what you did instead.');
+_showMessage('Keeping the original target.');
 ```
 
-and import `../core/haptics.dart` there if needed (it already imports `../core/haptics.dart`).
-
-### 2. Bottom sheets
-
-Immediately before each `showModalBottomSheet` listed above, add:
+Add success feedback at completed saves:
 
 ```dart
-  Haptics.light();
+// target — lib/ui/active_workout_screen.dart:853
+if (mounted) {
+  Haptics.success();
+  _showMessage('Target updated.');
+}
 ```
-
-For `focus_sheets.dart` and `auto_explanation_sheet.dart`, import `../../core/haptics.dart`.
-
-### 3. Pull to refresh
-
-At the start of each `onRefresh` callback listed above, add:
 
 ```dart
-              Haptics.medium();
+// target — lib/ui/active_workout_screen.dart:1039
+Haptics.success();
+_showMessage('Set updated.');
 ```
-
-### 4. Notifications switch
-
-In `_setNotifications` (`lib/ui/settings_screen.dart:16`), add before `setNotificationsEnabled`:
 
 ```dart
-    Haptics.tap();
+// target — lib/ui/active_workout_screen.dart:1407
+await ref.read(repositoryProvider).finishWorkout(widget.sessionId);
+Haptics.success();
+ref.read(workoutVersionProvider.notifier).bump();
 ```
 
-`settings_screen.dart` already imports `../core/haptics.dart` (used by `_Segmented`).
-
-### 5. Confirmation dialogs
-
-In `confirmAction` (`lib/ui/widgets/common.dart:239`), the confirm button becomes:
+Add success feedback when the starting-weight sheet commits a valid value:
 
 ```dart
-          onPressed: () {
-            Haptics.tap();
-            Navigator.pop(context, true);
-          },
+// target — lib/ui/widgets/focus_sheets.dart
+onSubmitted: (_) {
+  final weight = _normalizedWeight();
+  if (weight != null) {
+    Haptics.success();
+    Navigator.pop(context, weight);
+  }
+},
 ```
 
-In `promptText`, the confirm button and the `onSubmitted` path add `Haptics.tap();` before popping with a non-empty value.
+```dart
+// target — lib/ui/widgets/focus_sheets.dart
+onPressed: _normalizedWeight() == null
+    ? null
+    : () {
+        final weight = _normalizedWeight();
+        if (weight == null) return;
+        Haptics.success();
+        Navigator.pop(context, weight);
+      },
+```
+
+Add selection feedback to the common-load chips and exercise equipment filters:
+
+```dart
+// target — lib/ui/widgets/focus_sheets.dart
+onPressed: () {
+  Haptics.tap();
+  _controller.text = formatWeight(value);
+  setState(() => _weight = value);
+},
+```
+
+```dart
+// target — lib/ui/exercise_library_screen.dart
+onSelected: (selected) {
+  Haptics.tap();
+  setState(
+    () => _equipmentFilter = selected ? filter : null,
+  );
+},
+```
 
 ## Steps
 
-1. Add `showAppSnackBar` to `lib/ui/widgets/common.dart`.
-2. Replace the 25 snackbar calls, handling the captured messenger at `active_workout_screen.dart:358`.
-3. Add `Haptics.light()` before the 8 bottom sheets.
-4. Add `Haptics.medium()` to the 6 refresh callbacks.
-5. Add `Haptics.tap()` to the notifications switch, `confirmAction`, and `promptText`.
+1. In `lib/ui/active_workout_screen.dart`, add `_showError` directly below `_showMessage`.
+2. Replace the fifteen error/blocked `_showMessage` calls listed above with `_showError`; do not change their strings.
+3. Add `Haptics.success()` before the target-updated message, set-updated message, and after `finishWorkout`.
+4. In `lib/ui/widgets/focus_sheets.dart`, add `Haptics.success()` to both valid starting-weight commit paths and `Haptics.tap()` to each common-load chip.
+5. In `lib/ui/exercise_library_screen.dart`, add `Haptics.tap()` at the start of the equipment-filter `onSelected`.
+6. Run `dart format lib/ui/active_workout_screen.dart lib/ui/widgets/focus_sheets.dart lib/ui/exercise_library_screen.dart`.
 
 ## Check it
 
-`dart analyze` exits clean. Then:
+`dart analyze` exits clean. Then run:
 
+```text
+grep -c "void _showError" lib/ui/active_workout_screen.dart
 ```
-grep -rc "showAppSnackBar" lib/ui --include=*.dart | Select-String -NotMatch ":0"
-```
-→ 25 total across the files listed above.
 
-```
-grep -rn "showModalBottomSheet" lib/ui | Measure-Object -Line
-```
-→ 8, and each is preceded by `Haptics.light();` (check with `grep -B 1 "showModalBottomSheet"`).
+→ 1
 
+```text
+grep -c "_showError(" lib/ui/active_workout_screen.dart
 ```
-grep -c "Haptics.medium();" lib/ui/today_screen.dart
+
+→ 16 (one definition plus fifteen call sites)
+
+```text
+grep -c "Haptics.success();" lib/ui/active_workout_screen.dart
 ```
-→ at least 3 (pull-to-refresh plus the existing start/resume cues).
+
+→ at least 4 (the three new cues plus the existing set-log success)
+
+```text
+grep -c "Haptics.success();" lib/ui/widgets/focus_sheets.dart
+```
+
+→ 2
+
+```text
+grep -c "Haptics.tap();" lib/ui/exercise_library_screen.dart
+```
+
+→ at least 1
 
 ## Don't touch
 
-- Do not add the `haptic_feedback` package; the existing `Haptics` helper covers this app's needs.
-- Do not change haptic calls that already exist.
-- No refactors beyond the snackbar helper.
+- Do not change `lib/core/haptics.dart`; its existing types are sufficient.
+- Do not add haptics to every navigation tap or decorative control.
+- Do not change the text, timing, or routing of existing snackbars.
+- Do not alter the starting-weight normalization or snapping logic.
+- No new dependencies, refactors, renames, or cleanups beyond this fix.
 
 ## STOP if
 
-- The code at any location in "Where" doesn't match the quoted excerpt (the codebase moved on since this plan was written).
+- The code at any location in "Where" doesn't match the quoted excerpt.
+- The fix seems to require touching something in "Don't touch".
 - A check fails twice.
 
 ## When you're done
 
-Snackbars, sheets, refreshes, the notifications switch, and confirmation dialogs all give a short, consistent buzz. Pull to refresh on Today to feel it.
+Workout saves now give a clear success cue, failures give a distinct warning cue, and starting-weight and filter selections feel responsive. Open an active workout, save a target, log or update a set, finish the workout, and trigger a validation error to feel the difference.

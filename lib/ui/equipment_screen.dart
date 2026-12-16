@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/input_formatters.dart';
 import '../core/phosphor_icons.dart';
 
 import '../core/format.dart';
+import '../core/theme.dart';
 import '../domain/equipment.dart';
 import '../state/providers.dart';
 import 'widgets/common.dart';
+import 'widgets/focus_controls.dart';
 import 'widgets/plate_breakdown.dart';
+import 'widgets/tactile.dart';
 
 class EquipmentScreen extends ConsumerStatefulWidget {
   const EquipmentScreen({super.key});
@@ -50,6 +55,11 @@ class _EquipmentScreenState extends ConsumerState<EquipmentScreen> {
       title: 'Add dumbbell size',
       hintText: 'Weight in kg per hand',
       confirmLabel: 'Add',
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: <TextInputFormatter>[
+        FilteringTextInputFormatter.allow(RegExp(r'^\d+[.,]?\d{0,2}')),
+        const MaxAmountInputFormatter(_maxDumbbellSize),
+      ],
     );
     if (raw == null || !mounted) return;
     final value = double.tryParse(raw.trim().replaceAll(',', '.'));
@@ -161,16 +171,11 @@ class _EquipmentScreenState extends ConsumerState<EquipmentScreen> {
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: FilledButton.icon(
+          child: EngageButton(
+            label: 'Save equipment',
+            icon: PhosphorIconsRegular.check,
+            busy: _saving,
             onPressed: _saving ? null : _save,
-            icon: _saving
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(PhosphorIconsRegular.check),
-            label: const Text('Save equipment'),
           ),
         ),
       ),
@@ -201,10 +206,8 @@ class _EquipmentScreenState extends ConsumerState<EquipmentScreen> {
             children: [
               Container(
                 padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: scheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(22),
-                ),
+                // Standard panel, not a tinted slab — orange tile stays accent.
+                decoration: calmCardDecoration(theme),
                 child: Row(
                   children: [
                     Container(
@@ -212,7 +215,7 @@ class _EquipmentScreenState extends ConsumerState<EquipmentScreen> {
                       height: 46,
                       decoration: BoxDecoration(
                         color: scheme.primary,
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(10),
                       ),
                       child: Icon(
                         PhosphorIconsRegular.barbell,
@@ -228,7 +231,7 @@ class _EquipmentScreenState extends ConsumerState<EquipmentScreen> {
                             '${formatWeight(plateTotal)} kg of plates',
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.w800,
-                              color: scheme.onPrimaryContainer,
+                              color: scheme.onSurface,
                             ),
                           ),
                           const SizedBox(height: 3),
@@ -236,7 +239,7 @@ class _EquipmentScreenState extends ConsumerState<EquipmentScreen> {
                             'Barbell max ${formatWeight(barbellMax)} kg · '
                             'Dumbbell max ${formatWeight(dumbbellMax)} kg per hand',
                             style: theme.textTheme.bodySmall?.copyWith(
-                              color: scheme.onPrimaryContainer,
+                              color: scheme.onSurfaceVariant,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -356,8 +359,19 @@ class _EquipmentScreenState extends ConsumerState<EquipmentScreen> {
                                   height: 36,
                                   alignment: Alignment.center,
                                   decoration: BoxDecoration(
-                                    color: scheme.surfaceContainerHighest,
-                                    borderRadius: BorderRadius.circular(12),
+                                    color:
+                                        theme
+                                            .extension<OverloadTokens>()
+                                            ?.keycap ??
+                                        scheme.surfaceContainerHighest,
+                                    border: Border.all(
+                                      color:
+                                          theme
+                                              .extension<OverloadTokens>()
+                                              ?.keycapBorder ??
+                                          scheme.outlineVariant,
+                                    ),
+                                    borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Icon(
                                     PhosphorIconsRegular.barbell,
@@ -374,22 +388,17 @@ class _EquipmentScreenState extends ConsumerState<EquipmentScreen> {
                                     ),
                                   ),
                                 ),
-                                IconButton(
+                                StepButton(
                                   tooltip: 'Remove ${formatWeight(size)} kg',
                                   onPressed: () => _removeDumbbell(size),
-                                  icon: const Icon(
-                                    PhosphorIconsRegular.minusCircle,
-                                  ),
+                                  icon: PhosphorIconsRegular.minus,
                                 ),
                               ],
                             ),
                           ),
-                      const SizedBox(height: 4),
-                      OutlinedButton.icon(
-                        onPressed: _addDumbbell,
-                        icon: const Icon(PhosphorIconsRegular.plus),
-                        label: const Text('Add dumbbell size'),
-                      ),
+                      // (The section header's "Add size" action above is the
+                      // single add affordance — a second button here was a
+                      // duplicate CTA for the same action.)
                     ],
                   ),
                 ),
@@ -400,7 +409,7 @@ class _EquipmentScreenState extends ConsumerState<EquipmentScreen> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: scheme.errorContainer,
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -460,11 +469,6 @@ class _PlateCountRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final (dotColor, _) = plateColorsFor(size);
-    final stepperStyle = IconButton.styleFrom(
-      minimumSize: const Size(48, 48),
-      fixedSize: const Size(48, 48),
-      padding: EdgeInsets.zero,
-    );
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 48),
       child: Row(
@@ -490,27 +494,29 @@ class _PlateCountRow extends StatelessWidget {
               ),
             ),
           ),
-          IconButton(
+          StepButton(
             tooltip: 'Decrease',
-            style: stepperStyle,
             onPressed: value > min ? () => onChanged(value - 1) : null,
-            icon: const Icon(PhosphorIconsRegular.minusCircle),
+            icon: PhosphorIconsRegular.minus,
           ),
           SizedBox(
             width: 52,
             child: Text(
               '$value',
               textAlign: TextAlign.center,
-              style: theme.textTheme.titleMedium?.copyWith(
+              style: TextStyle(
+                fontFamily: AppTheme.monoFontFamily,
+                fontSize: 17,
                 fontWeight: FontWeight.w800,
+                color: theme.colorScheme.onSurface,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ),
-          IconButton(
+          StepButton(
             tooltip: 'Increase',
-            style: stepperStyle,
             onPressed: value < max ? () => onChanged(value + 1) : null,
-            icon: const Icon(PhosphorIconsRegular.plusCircle),
+            icon: PhosphorIconsRegular.plus,
           ),
         ],
       ),

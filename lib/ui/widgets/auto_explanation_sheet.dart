@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import '../../core/phosphor_icons.dart';
 
 import '../../core/haptics.dart';
+import '../../core/theme.dart';
 import '../../domain/autoprogression.dart';
 import 'app_sheet.dart';
 import 'bottom_insets.dart';
+import 'tactile.dart';
 
 /// Shared colour language for autoprogression explanations.
 ///
@@ -52,7 +54,7 @@ Future<void> showAutoExplanationSheet(
           child: SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(
               20,
-              2,
+              14,
               20,
               24 + bottomControlInset(sheetContext),
             ),
@@ -96,13 +98,20 @@ class AutoExplanationView extends StatelessWidget {
               width: 42,
               height: 42,
               decoration: BoxDecoration(
-                color: scheme.primaryContainer,
-                borderRadius: BorderRadius.circular(14),
+                color:
+                    theme.extension<OverloadTokens>()?.keycap ??
+                    scheme.surfaceContainer,
+                border: Border.all(
+                  color:
+                      theme.extension<OverloadTokens>()?.keycapBorder ??
+                      scheme.outlineVariant,
+                ),
+                borderRadius: BorderRadius.circular(8),
               ),
               child: Icon(
                 PhosphorIconsFill.sparkle,
                 size: 21,
-                color: scheme.onPrimaryContainer,
+                color: scheme.secondary,
               ),
             ),
             const SizedBox(width: 12),
@@ -110,6 +119,15 @@ class AutoExplanationView extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Text(
+                    'AUTO TARGET EXPLANATION',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.secondary,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.9,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
                   Text(
                     title ?? 'Why this target?',
                     style: theme.textTheme.titleMedium?.copyWith(
@@ -139,12 +157,17 @@ class AutoExplanationView extends StatelessWidget {
             height: 1.15,
           ),
         ),
-        const SizedBox(height: 8),
-        Text(
-          explanation.summary,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: scheme.onSurfaceVariant,
-            height: 1.5,
+        const SizedBox(height: 10),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: tactileWellDecoration(theme, radius: 8),
+          child: Text(
+            explanation.summary,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+              height: 1.5,
+            ),
           ),
         ),
         if (explanation.warnings.isNotEmpty) ...[
@@ -168,10 +191,7 @@ class AutoExplanationView extends StatelessWidget {
           Container(
             width: double.infinity,
             padding: const EdgeInsets.fromLTRB(13, 11, 13, 12),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(16),
-            ),
+            decoration: tactileWellDecoration(theme, radius: 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -216,10 +236,7 @@ class AutoExplanationView extends StatelessWidget {
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
-              borderRadius: BorderRadius.circular(16),
-            ),
+            decoration: tactileWellDecoration(theme, radius: 8),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -243,13 +260,7 @@ class AutoExplanationView extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 20),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton.tonal(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Got it'),
-          ),
-        ),
+        EngageButton(label: 'Got it', onPressed: () => Navigator.pop(context)),
       ],
     );
   }
@@ -284,7 +295,7 @@ class _WarningCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 11, 12, 12),
       decoration: BoxDecoration(
         color: autoToneBackground(context, warning.tone),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -327,7 +338,7 @@ class _WarningCard extends StatelessWidget {
                     ),
                     decoration: BoxDecoration(
                       color: scheme.surface,
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(4),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -373,7 +384,7 @@ class _ReasonRow extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(11, 10, 12, 10),
       decoration: BoxDecoration(
         color: autoToneBackground(context, reason.tone),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,

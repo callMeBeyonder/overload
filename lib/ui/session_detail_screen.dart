@@ -13,6 +13,7 @@ import 'widgets/block_pill.dart';
 import 'widgets/bottom_insets.dart';
 import 'widgets/common.dart';
 import 'widgets/focus_controls.dart';
+import 'widgets/tactile.dart';
 
 class SessionDetailScreen extends ConsumerWidget {
   const SessionDetailScreen({super.key, required this.sessionId});
@@ -92,10 +93,9 @@ class SessionDetailScreen extends ConsumerWidget {
             children: [
               Container(
                 padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(22),
-                ),
+                // Standard panel like every other surface — not a tinted
+                // orange slab. The orange check tile remains the accent.
+                decoration: calmCardDecoration(theme),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -106,7 +106,7 @@ class SessionDetailScreen extends ConsumerWidget {
                           height: 46,
                           decoration: BoxDecoration(
                             color: theme.colorScheme.primary,
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(10),
                           ),
                           child: Icon(
                             session.isFinished
@@ -124,7 +124,7 @@ class SessionDetailScreen extends ConsumerWidget {
                                 formatWeekdayDate(date),
                                 style: theme.textTheme.titleSmall?.copyWith(
                                   fontWeight: FontWeight.w800,
-                                  color: theme.colorScheme.onPrimaryContainer,
+                                  color: theme.colorScheme.onSurface,
                                 ),
                               ),
                               const SizedBox(height: 3),
@@ -132,7 +132,7 @@ class SessionDetailScreen extends ConsumerWidget {
                                 '${formatTime(session.startedAt)}'
                                 '${duration == null ? ' · in progress' : ' · ${formatDuration(duration)}'}',
                                 style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onPrimaryContainer,
+                                  color: theme.colorScheme.onSurfaceVariant,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -346,18 +346,29 @@ class _SessionExerciseCard extends StatelessWidget {
                         color: scheme.primary,
                       ),
                     ],
+                    const SizedBox(height: 8),
+                    // Labeled keycaps in the meta line (were unlabeled
+                    // icon buttons stealing header width from the name).
+                    Row(
+                      children: [
+                        KeycapButton(
+                          label: 'WHY?',
+                          variant: KeycapVariant.mint,
+                          icon: PhosphorIconsFill.sparkle,
+                          semanticLabel: 'Why this target?',
+                          onPressed: () => _showWhy(context),
+                        ),
+                        const SizedBox(width: 6),
+                        KeycapButton(
+                          label: '',
+                          icon: PhosphorIconsRegular.chartLine,
+                          semanticLabel: 'View progress',
+                          onPressed: onOpenProgress,
+                        ),
+                      ],
+                    ),
                   ],
                 ),
-              ),
-              IconButton(
-                tooltip: 'Why this target?',
-                onPressed: () => _showWhy(context),
-                icon: const Icon(PhosphorIconsFill.sparkle, size: 20),
-              ),
-              IconButton(
-                tooltip: 'View progress',
-                onPressed: onOpenProgress,
-                icon: const Icon(PhosphorIconsRegular.chartLine),
               ),
             ],
           ),
@@ -449,6 +460,9 @@ class _SessionSetRow extends StatelessWidget {
               style: theme.textTheme.bodyMedium?.copyWith(
                 fontWeight: valueWeight,
                 color: valueColor,
+                // Incomplete sets show the *target* reps in this column —
+                // italic keeps them from reading as logged actuals.
+                fontStyle: done ? FontStyle.normal : FontStyle.italic,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
@@ -460,20 +474,10 @@ class _SessionSetRow extends StatelessWidget {
                 : Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      RirDot(rir: rir, size: 15),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          'RIR $rir',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                            fontWeight: FontWeight.w700,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
+                      // The dot already carries the number (and its RIR
+                      // semantics label); repeating "RIR n" beside it was
+                      // duplicate information in the same row.
+                      RirDot(rir: rir, size: 19),
                       if (typeLabel != null) ...[
                         const SizedBox(width: 6),
                         Flexible(
@@ -499,7 +503,8 @@ class _SessionSetRow extends StatelessWidget {
                   ? PhosphorIconsFill.checkCircle
                   : PhosphorIconsRegular.circle,
               size: 20,
-              color: done ? scheme.primary : scheme.onSurfaceVariant,
+              // Done = mint everywhere else in the app (set pills, banners).
+              color: done ? scheme.secondary : scheme.onSurfaceVariant,
             ),
         ],
       ),

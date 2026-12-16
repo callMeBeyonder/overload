@@ -1,4 +1,4 @@
-# Fix: The system navigation bar covers the end of scrollable pages
+# Fix: The last item on full-screen lists can sit under the system navigation bar
 
 > Follow the steps in order. Run every check. If anything in "STOP if"
 > happens, stop and report instead of improvising.
@@ -8,227 +8,155 @@
 
 ## Why
 
-On pages that scroll to the bottom edge, the last card or button sits under the Android navigation bar or gesture area. The app already has a `bottomControlInset` helper for sheets, but page lists still use fixed bottom padding (28 or 100), which is either too small for a tall navigation bar or wasted on a device without one.
+The last item of scrollable lists gets obscured by the system navigation bar. Leave space as tall as that bar at the end of the list so the last item has a breathing room against the bar.
+
+`ProgramDetailScreen`, full-screen `ProgressScreen`, and the routine picker sheet still use fixed bottom padding or `SafeArea`. On devices with a taller gesture/navigation area, the final row or card can be crowded or clipped.
 
 ## Where
 
-The `BottomPadding` helper does not exist yet. The page-level scrollables with fixed bottom padding and no bottom control bar above them:
-
 ```dart
-// lib/ui/plate_calculator_screen.dart:62
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+// lib/ui/routines_screen.dart:686 — current
+return Scaffold(
+  appBar: AppBar(title: Text(program.displayName)),
+  body: ListView(
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+    children: [
 ```
 
 ```dart
-// lib/ui/session_detail_screen.dart:79
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+// lib/ui/progress_screen.dart:191 — current
+loading: () => ListView(
+  padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+  children: [
 ```
 
 ```dart
-// lib/ui/routine_editor_screen.dart:244
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
+// lib/ui/progress_screen.dart:245 — current
+return ListView(
+  padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+  children: [
 ```
 
 ```dart
-// lib/ui/exercise_library_screen.dart:143
-                  return ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+// lib/ui/progress_screen.dart:291 — current
+child: ListView(
+  physics: const AlwaysScrollableScrollPhysics(),
+  padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+  children: [
 ```
 
 ```dart
-// lib/ui/exercise_library_screen.dart:175
-                  child: ListView.separated(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+// lib/ui/today_screen.dart:1568 — current
+return SafeArea(
+  child: Padding(
+    padding: const EdgeInsets.fromLTRB(18, 2, 18, 18),
+    child: Column(
 ```
 
 ```dart
-// lib/ui/routine_editor_screen.dart:584
-      child: SingleChildScrollView(
-        child: Column(
-```
-
-```dart
-// lib/ui/routine_editor_screen.dart:796
-                  return ListView.separated(
-                    itemCount: filtered.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 6),
-```
-
-```dart
-// lib/ui/widgets/bottom_insets.dart:10
-double bottomControlInset(BuildContext context, {double minimum = 32}) {
-  final media = MediaQuery.of(context);
-  return math.max(
-    math.max(media.viewPadding.bottom, media.systemGestureInsets.bottom),
-    minimum,
-  );
-}
+// lib/ui/today_screen.dart:1671 — current
+return Flexible(
+  child: ListView(shrinkWrap: true, children: rows),
+);
 ```
 
 ## The fix
 
-Add a `BottomPadding` widget next to the existing inset helper, then end every affected scrollable with dynamic bottom padding instead of a fixed number.
-
-### 1. Add the helper
-
-Append to `lib/ui/widgets/bottom_insets.dart`:
+Use the existing `BottomPadding` helper from `lib/ui/widgets/bottom_insets.dart`. It reads `MediaQuery.viewPaddingOf(context).bottom` and keeps a minimum amount of breathing room.
 
 ```dart
-/// Space at the end of a scrollable so its last item clears the system
-/// navigation bar or gesture area.
-///
-/// Unlike `SafeArea`, this does not shrink the viewport: items keep
-/// scrolling under the bar and the list simply ends with breathing room.
-class BottomPadding extends StatelessWidget {
-  const BottomPadding({super.key});
-
-  static double of(BuildContext context, {double minimum = 16}) {
-    final double viewPadding = MediaQuery.viewPaddingOf(context).bottom;
-    return viewPadding > minimum ? viewPadding : minimum;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(height: of(context));
-  }
-}
-```
-
-### 2. Update each scrollable
-
-Each edit below replaces only the padding line; keep every other argument and all children unchanged.
-
-```dart
-// lib/ui/plate_calculator_screen.dart:62
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          6,
-          16,
-          BottomPadding.of(context, minimum: 28),
-        ),
+// target — lib/ui/routines_screen.dart
+body: ListView(
+  padding: EdgeInsets.fromLTRB(
+    16,
+    12,
+    16,
+    BottomPadding.of(context, minimum: 32),
+  ),
+  children: [
 ```
 
 ```dart
-// lib/ui/session_detail_screen.dart:79
-          return ListView(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              6,
-              16,
-              BottomPadding.of(context, minimum: 28),
-            ),
+// target — all three ProgressScreen ListViews
+padding: EdgeInsets.fromLTRB(
+  16,
+  6,
+  16,
+  BottomPadding.of(context, minimum: 28),
+),
 ```
 
-```dart
-// lib/ui/routine_editor_screen.dart:244
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(
-                16,
-                6,
-                16,
-                BottomPadding.of(context, minimum: 100),
-              ),
-```
+For the routine picker, remove `SafeArea` so the list viewport is not shrunk. Put the dynamic spacing at the end of the scrollable instead.
 
 ```dart
-// lib/ui/exercise_library_screen.dart:143
-                  return ListView(
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      6,
-                      16,
-                      BottomPadding.of(context, minimum: 28),
-                    ),
-```
-
-```dart
-// lib/ui/exercise_library_screen.dart:175
-                  child: ListView.separated(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      6,
-                      16,
-                      BottomPadding.of(context, minimum: 28),
-                    ),
-```
-
-```dart
-// lib/ui/routine_editor_screen.dart:584
-      child: SingleChildScrollView(
+// target — lib/ui/today_screen.dart
+return Padding(
+  padding: const EdgeInsets.fromLTRB(18, 2, 18, 0),
+  child: Column(
+    // ...
+    return Flexible(
+      child: ListView(
+        shrinkWrap: true,
         padding: EdgeInsets.only(
-          bottom: BottomPadding.of(context),
+          bottom: BottomPadding.of(context, minimum: 18),
         ),
-        child: Column(
+        children: rows,
+      ),
+    );
+  },
+);
 ```
 
-```dart
-// lib/ui/routine_editor_screen.dart:796
-                  return ListView.separated(
-                    padding: EdgeInsets.only(
-                      bottom: BottomPadding.of(context),
-                    ),
-                    itemCount: filtered.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 6),
-```
-
-Add the import to each changed file if it is not already there:
-
-```dart
-import 'widgets/bottom_insets.dart';
-```
-
-For files under `lib/ui/`, the path is `widgets/bottom_insets.dart`; for `lib/ui/widgets/focus_sheets.dart` it would be `bottom_insets.dart`, but that file is not changed here.
+Match the existing usage in `lib/ui/today_screen.dart:220` and `lib/ui/session_detail_screen.dart:86`.
 
 ## Steps
 
-1. Add `BottomPadding` to `lib/ui/widgets/bottom_insets.dart`.
-2. Update `lib/ui/plate_calculator_screen.dart:62`.
-3. Update `lib/ui/session_detail_screen.dart:79`.
-4. Update `lib/ui/routine_editor_screen.dart:244`, `:584` and `:796`.
-5. Update `lib/ui/exercise_library_screen.dart:143` and `:175`.
-6. Add the `bottom_insets.dart` import to each changed screen.
+1. In `lib/ui/routines_screen.dart`, add `import 'widgets/bottom_insets.dart';` and change the `ProgramDetailScreen` list padding to `BottomPadding.of(context, minimum: 32)`.
+2. In `lib/ui/progress_screen.dart`, add `import 'widgets/bottom_insets.dart';` and change the loading, empty, and loaded `ListView` paddings to `BottomPadding.of(context, minimum: 28)`.
+3. In `lib/ui/today_screen.dart`, remove the `SafeArea` wrapper in `_RoutinePickerSheet`, change the outer bottom padding from `18` to `0`, and add `padding: EdgeInsets.only(bottom: BottomPadding.of(context, minimum: 18))` to the `ListView`.
+4. Run `dart format lib/ui/routines_screen.dart lib/ui/progress_screen.dart lib/ui/today_screen.dart`.
 
 ## Check it
 
-`dart analyze` exits clean. Then:
+`dart analyze` exits clean. Then run:
 
+```text
+grep -c "BottomPadding.of(context, minimum: 32)" lib/ui/routines_screen.dart
 ```
-grep -c "class BottomPadding" lib/ui/widgets/bottom_insets.dart
-```
+
 → 1
 
+```text
+grep -c "BottomPadding.of(context, minimum: 28)" lib/ui/progress_screen.dart
 ```
-grep -c "BottomPadding.of" lib/ui/plate_calculator_screen.dart lib/ui/session_detail_screen.dart lib/ui/routine_editor_screen.dart lib/ui/exercise_library_screen.dart
-```
-→ at least 1 per file (`routine_editor_screen.dart` has 3)
 
+→ 3
+
+```text
+grep -c "BottomPadding.of(context, minimum: 18)" lib/ui/today_screen.dart
 ```
-grep -c "fromLTRB(16, 6, 16, 28)" lib/ui/plate_calculator_screen.dart lib/ui/session_detail_screen.dart lib/ui/exercise_library_screen.dart
+
+→ 1
+
+```text
+grep -c "return SafeArea(" lib/ui/today_screen.dart
 ```
-→ 0 in each file
+
+→ 0
 
 ## Don't touch
 
-- `lib/ui/active_workout_screen.dart` lists: the screen always has a bottom bar built with `SafeArea` and `bottomControlInset`, so its lists already stop above the system bar.
-- `lib/ui/exercise_editor_screen.dart` and `lib/ui/equipment_screen.dart`: both have a `bottomNavigationBar` wrapped in `SafeArea`, so their lists do not reach the screen edge.
-- Tab pages inside `HomeShell` (`today_screen`, `history_screen`, `routines_screen`, `progress_screen`, `settings_screen`): the `NavigationBar` and its `SafeArea` already occupy the bottom, so the lists end above the system bar.
-- Sheets that already use `bottomControlInset` (`auto_explanation_sheet.dart`, `focus_sheets.dart`, the workout overview sheet): already handled.
-- No new dependencies, refactors, renames, or cleanups beyond the fix.
+- Do not change tab screens whose body already sits above `HomeShell`'s bottom navigation bar.
+- Do not change `ActiveWorkoutScreen` or its sheets; they already use `bottomControlInset`.
+- Do not remove existing `BottomPadding` usage in History, Session Detail, Routine Editor, Plate Calculator, or Today's main list.
+- No new dependencies, refactors, renames, or cleanups beyond this fix.
 
 ## STOP if
 
-- The code at any location in "Where" doesn't match the quoted excerpt (the codebase moved on since this plan was written).
+- The code at any location in "Where" doesn't match the quoted excerpt.
 - The fix seems to require touching something in "Don't touch".
 - A check fails twice.
 
 ## When you're done
 
-Every scrolling page now ends with real breathing room above the phone's navigation bar or gesture area, instead of a fixed guess. Open the plate calculator and scroll to the bottom to see it.
+Full-screen lists now keep their final item clear of the device's navigation area, and the routine picker scrolls under the system bar instead of being shortened by it. Open a program detail, a full-screen Progress page from a finished session, and the routine picker on a device with gesture navigation to see the extra breathing room.

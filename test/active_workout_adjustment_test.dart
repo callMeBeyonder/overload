@@ -76,7 +76,13 @@ void main() {
             _FakeNotificationService(),
           ),
         ],
-        child: MaterialApp(home: ActiveWorkoutScreen(sessionId: sessionId)),
+        child: MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: child!,
+          ),
+          home: ActiveWorkoutScreen(sessionId: sessionId),
+        ),
       ),
     );
     await tester.pump();

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/input_formatters.dart';
 import '../core/phosphor_icons.dart';
 
 import '../core/format.dart';
@@ -83,6 +85,12 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
+                    inputFormatters: <TextInputFormatter>[
+                      FilteringTextInputFormatter.allow(
+                        RegExp(r'^\d+[.,]?\d{0,2}'),
+                      ),
+                      const MaxAmountInputFormatter(100000),
+                    ],
                     decoration: InputDecoration(
                       labelText: 'Plates weight',
                       hintText: 'e.g. 40',
@@ -237,7 +245,7 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
       return Container(
         decoration: BoxDecoration(
           color: tokens.warningContainer,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(10),
           border: Border.all(color: tokens.warning, width: 1),
         ),
         child: Padding(
@@ -311,8 +319,8 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: scheme.primaryContainer,
-        borderRadius: BorderRadius.circular(16),
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: scheme.outlineVariant, width: 1),
       ),
       child: Column(
@@ -323,14 +331,15 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
               InfoPill(
                 label: 'Loadable',
                 icon: PhosphorIconsFill.checkCircle,
-                color: scheme.primary,
+                color: scheme.secondary,
               ),
               const Spacer(),
               Text(
-                'per side',
+                'PER SIDE (BAR IGNORED)',
                 style: theme.textTheme.labelSmall?.copyWith(
-                  color: scheme.onPrimaryContainer,
+                  color: scheme.onSurfaceVariant,
                   fontWeight: FontWeight.w700,
+                  letterSpacing: 0.7,
                 ),
               ),
             ],
@@ -338,16 +347,19 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
           const SizedBox(height: 12),
           Text(
             '${formatWeight(weight)} kg',
-            style: theme.textTheme.displaySmall?.copyWith(
+            style: TextStyle(
+              fontFamily: 'JetBrainsMono',
+              fontSize: 32,
               fontWeight: FontWeight.w800,
-              color: scheme.onPrimaryContainer,
+              color: scheme.onSurface,
               letterSpacing: -1,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
           Text(
             'total plates',
             style: theme.textTheme.bodySmall?.copyWith(
-              color: scheme.onPrimaryContainer,
+              color: scheme.onSurfaceVariant,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -357,7 +369,7 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
           Text(
             summary,
             style: theme.textTheme.titleSmall?.copyWith(
-              color: scheme.onPrimaryContainer,
+              color: scheme.onSurface,
               fontWeight: FontWeight.w800,
             ),
           ),
@@ -365,7 +377,7 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
           Text(
             'Each side of the bar. The bar itself is ignored.',
             style: theme.textTheme.labelSmall?.copyWith(
-              color: scheme.onPrimaryContainer,
+              color: scheme.onSurfaceVariant,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -459,7 +471,7 @@ class _MessageCard extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: tone,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,

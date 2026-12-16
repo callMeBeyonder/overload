@@ -86,7 +86,7 @@ class _StartupAppState extends State<_StartupApp> {
       child = MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: AppTheme.dark(),
-        home: const Scaffold(body: Center(child: _StartupSkeleton())),
+        home: const Scaffold(body: Center(child: _StartupSplash())),
       );
     } else if (_error != null) {
       child = MaterialApp(
@@ -135,36 +135,67 @@ class _StartupAppState extends State<_StartupApp> {
   }
 }
 
-/// Static loading skeleton shown while the repository initializes.
-///
-/// Three rounded bars echo the shape of headline + body text without
-/// implying progress; no animation, no logic — purely a first-frame
-/// placeholder so Inter Tight / Inter can preload behind it.
-class _StartupSkeleton extends StatelessWidget {
-  const _StartupSkeleton();
+/// Branded Tactile Iron splash shown while the repository initializes:
+/// the orange bolt tile, the OVERLOAD wordmark and a mono readout line.
+/// Matches the native launch icon so cold start reads as one surface.
+class _StartupSplash extends StatelessWidget {
+  const _StartupSplash();
 
   @override
   Widget build(BuildContext context) {
-    Widget bar(double width, double height) {
-      return Container(
-        width: width,
-        height: height,
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(999),
-        ),
-      );
-    }
-
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        bar(200, 22),
-        const SizedBox(height: 12),
-        bar(150, 14),
-        const SizedBox(height: 8),
-        bar(176, 14),
+        Container(
+          width: 76,
+          height: 76,
+          decoration: BoxDecoration(
+            color: scheme.primary,
+            borderRadius: BorderRadius.circular(16),
+            border: Border(
+              left: const BorderSide(color: Color(0xFFBD3208)),
+              right: const BorderSide(color: Color(0xFFBD3208)),
+              top: const BorderSide(color: Color(0xFFBD3208)),
+              bottom: const BorderSide(color: Color(0xFFBD3208), width: 3),
+            ),
+          ),
+          child: Icon(
+            PhosphorIconsFill.lightning,
+            size: 42,
+            color: scheme.onPrimary,
+          ),
+        ),
+        const SizedBox(height: 20),
+        Text(
+          'OVERLOAD',
+          style: theme.textTheme.displayMedium?.copyWith(
+            fontSize: 30,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 3,
+            color: scheme.onSurface,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'TACTILE IRON · KG ONLY',
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: scheme.secondary,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1.4,
+          ),
+        ),
+        const SizedBox(height: 26),
+        SizedBox(
+          width: 140,
+          child: LinearProgressIndicator(
+            minHeight: 3,
+            backgroundColor: scheme.surfaceContainerHighest,
+            color: scheme.secondary,
+          ),
+        ),
       ],
     );
   }

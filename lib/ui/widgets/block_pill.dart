@@ -48,10 +48,12 @@ class BlockPill extends StatelessWidget {
         : scheme.onSurface;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(999),
+        color: isWarningState
+            ? background
+            : (tokens?.well ?? scheme.surfaceContainerLowest),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: scheme.outlineVariant, width: 1),
       ),
       child: Text(

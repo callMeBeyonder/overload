@@ -12,6 +12,7 @@ import 'progress_screen.dart';
 import 'routines_screen.dart';
 import 'settings_screen.dart';
 import 'today_screen.dart';
+import 'widgets/tactile.dart';
 
 class HomeShell extends ConsumerStatefulWidget {
   const HomeShell({super.key});
@@ -249,6 +250,8 @@ class _MiniResumeBar extends ConsumerWidget {
     final done = today?.unfinishedSetsDone ?? 0;
     final total = today?.unfinishedSetsTotal ?? 0;
 
+    // Mini resume bar (`.mini-resume`): orange top edge, pulsing LED, mono
+    // readout and an orange RESUME keycap.
     return Material(
       color: tokens?.surfaceElevated ?? scheme.surface,
       child: InkWell(
@@ -262,60 +265,56 @@ class _MiniResumeBar extends ConsumerWidget {
         },
         child: Container(
           decoration: BoxDecoration(
-            border: Border(
-              top: BorderSide(color: scheme.outlineVariant, width: 1),
-            ),
+            border: Border(top: BorderSide(color: scheme.primary, width: 1)),
           ),
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          padding: const EdgeInsets.fromLTRB(16, 9, 16, 9),
           child: Row(
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: scheme.primary,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  PhosphorIconsFill.play,
-                  size: 18,
-                  color: scheme.onPrimary,
-                ),
-              ),
-              const SizedBox(width: 12),
+              LedDot(color: scheme.primary, size: 8),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      name,
+                      name.toUpperCase(),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
+                      style: TextStyle(
+                        fontFamily: AppTheme.monoFontFamily,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.4,
+                        color: scheme.onSurface,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      total > 0
-                          ? '$done of $total sets · in progress'
-                          : 'In progress',
+                      total > 0 ? '$done of $total sets logged' : 'In progress',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
+                      style: theme.textTheme.labelSmall?.copyWith(
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
                   ],
                 ),
               ),
-              Text(
-                'Resume',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: scheme.primary,
-                  fontWeight: FontWeight.w700,
-                ),
+              const SizedBox(width: 10),
+              KeycapButton(
+                label: 'Resume',
+                variant: KeycapVariant.orange,
+                semanticLabel: 'Resume workout',
+                onPressed: () {
+                  Haptics.tap();
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          ActiveWorkoutScreen(sessionId: unfinished.id),
+                    ),
+                  );
+                },
               ),
             ],
           ),

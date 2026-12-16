@@ -10,6 +10,8 @@ import '../domain/exercise_profile.dart';
 import '../domain/models.dart';
 import '../state/providers.dart';
 import 'widgets/common.dart';
+import 'widgets/exercise_animation.dart';
+import 'widgets/tactile.dart';
 
 class ExerciseEditorScreen extends ConsumerStatefulWidget {
   const ExerciseEditorScreen({super.key, this.exercise});
@@ -61,10 +63,20 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
     _equipment = exercise?.equipment ?? EquipmentType.barbell;
     _profileKind = exercise?.profileKind;
     _metricType = exercise?.metricType ?? MetricType.loadReps;
+    // The movement preview follows the typed name / muscle group so a new
+    // exercise shows its figure as soon as it can be recognised.
+    _name.addListener(_onPreviewTextChanged);
+    _muscleGroup.addListener(_onPreviewTextChanged);
+  }
+
+  void _onPreviewTextChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _name.removeListener(_onPreviewTextChanged);
+    _muscleGroup.removeListener(_onPreviewTextChanged);
     _name.dispose();
     _muscleGroup.dispose();
     _sets.dispose();
@@ -352,6 +364,7 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
             PopupMenuButton<String>(
               tooltip: 'Exercise options',
               icon: const Icon(PhosphorIconsRegular.dotsThreeVertical),
+              onOpened: () => FocusManager.instance.primaryFocus?.unfocus(),
               onSelected: (value) {
                 if (value == 'archive') _archive();
                 if (value == 'reset') _resetProgress();
@@ -388,16 +401,11 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: FilledButton.icon(
+          child: EngageButton(
+            label: editing ? 'Save changes' : 'Create exercise',
+            icon: PhosphorIconsRegular.check,
+            busy: _saving,
             onPressed: _saving ? null : _save,
-            icon: _saving
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(PhosphorIconsRegular.check),
-            label: Text(editing ? 'Save changes' : 'Create exercise'),
           ),
         ),
       ),
@@ -405,6 +413,15 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
         children: [
+          if (editing || _name.text.trim().isNotEmpty) ...[
+            const SectionHeader(title: 'Movement'),
+            ExerciseAnimation.preview(
+              name: _name.text,
+              equipment: _equipment,
+              muscleGroup: _muscleGroup.text,
+              height: 190,
+            ),
+          ],
           const SectionHeader(title: 'Basics'),
           Card(
             child: Padding(
@@ -488,10 +505,6 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
                     ),
                     decoration: const InputDecoration(
                       labelText: 'Exercise type',
-                      helperText:
-                          'How Overload tunes progression for this exercise. '
-                          'Auto-detect guesses from the name; pin a type if '
-                          'the guess is wrong.',
                     ),
                     items: [
                       const DropdownMenuItem<String?>(
@@ -507,6 +520,20 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
                     ],
                     onChanged: (value) => setState(() => _profileKind = value),
                   ),
+                  // Explicit helper text below the field: as an
+                  // InputDecoration helper it was ellipsizing mid-sentence.
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                    child: Text(
+                      'How Overload tunes progression for this exercise. '
+                      'Auto-detect guesses from the name; pin a type if '
+                      'the guess is wrong.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 14),
                   Align(
                     alignment: Alignment.centerLeft,
@@ -518,26 +545,31 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  SegmentedButton<String>(
-                    showSelectedIcon: false,
-                    segments: [
-                      ButtonSegment(
-                        value: MetricType.loadReps,
-                        label: const Text('Load × Reps'),
-                      ),
-                      ButtonSegment(
-                        value: MetricType.duration,
-                        label: const Text('Duration'),
-                      ),
-                      ButtonSegment(
-                        value: MetricType.distance,
-                        label: const Text('Distance'),
-                      ),
-                    ],
-                    selected: {_metricType},
-                    onSelectionChanged: (selection) {
-                      setState(() => _metricType = selection.first);
-                    },
+                  // Full-width like every other field in the card (the
+                  // bare SegmentedButton shrink-wraps and floats).
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<String>(
+                      showSelectedIcon: false,
+                      segments: [
+                        ButtonSegment(
+                          value: MetricType.loadReps,
+                          label: const Text('Load × Reps'),
+                        ),
+                        ButtonSegment(
+                          value: MetricType.duration,
+                          label: const Text('Duration'),
+                        ),
+                        ButtonSegment(
+                          value: MetricType.distance,
+                          label: const Text('Distance'),
+                        ),
+                      ],
+                      selected: {_metricType},
+                      onSelectionChanged: (selection) {
+                        setState(() => _metricType = selection.first);
+                      },
+                    ),
                   ),
                 ],
               ),
@@ -671,7 +703,7 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: theme.colorScheme.errorContainer,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(10),
               ),
               child: Row(
                 children: [

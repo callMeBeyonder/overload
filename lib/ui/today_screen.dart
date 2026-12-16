@@ -4,6 +4,7 @@ import '../core/phosphor_icons.dart';
 
 import '../core/format.dart';
 import '../core/haptics.dart';
+import '../core/theme.dart';
 import '../domain/autoprogression.dart';
 import '../domain/equipment.dart';
 import '../domain/models.dart';
@@ -18,7 +19,9 @@ import 'widgets/block_pill.dart';
 import 'widgets/bottom_insets.dart';
 import 'widgets/common.dart';
 import 'widgets/focus_controls.dart';
+import 'widgets/horizontal_edge_fade.dart';
 import 'widgets/program_groups.dart';
+import 'widgets/tactile.dart';
 
 class TodayScreen extends ConsumerStatefulWidget {
   const TodayScreen({super.key, required this.onManageRoutines});
@@ -208,6 +211,11 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
               subtitle = 'Log your first session today';
             }
 
+            Widget padded(Widget child) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: child,
+            );
+
             return RefreshIndicator(
               onRefresh: () {
                 Haptics.medium();
@@ -218,55 +226,60 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                   ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: EdgeInsets.fromLTRB(
-                      16,
+                      0,
                       8,
-                      16,
+                      0,
                       BottomPadding.of(context, minimum: 30),
                     ),
                     children: [
-                      _DashboardHeader(subtitle: subtitle),
+                      padded(_DashboardHeader(subtitle: subtitle)),
                       if (block != null) ...[
                         const SizedBox(height: 10),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: BlockPill(block: block),
-                        ),
+                        padded(_BlockStrip(block: block)),
                       ],
                       _RecoveryStrip(lastTrained: muscleLastTrained),
                       const SizedBox(height: 18),
-                      _WeekCard(history: history, streakWeeks: streakWeeks),
-                      const _WeeklyRecapCard(),
+                      padded(
+                        _WeekCard(history: history, streakWeeks: streakWeeks),
+                      ),
+                      padded(const _WeeklyRecapCard()),
                       const SizedBox(height: 20),
                       if (data.unfinished != null)
-                        _ResumeCard(
-                          session: data.unfinished!,
-                          routineName: data.unfinishedRoutineName,
-                          setsDone: data.unfinishedSetsDone ?? 0,
-                          setsTotal: data.unfinishedSetsTotal ?? 0,
-                          busy: _busy,
-                          onResume: () => _resumeWorkout(data.unfinished!),
-                          onDiscard: () => _discardWorkout(data.unfinished!),
+                        padded(
+                          _ResumeCard(
+                            session: data.unfinished!,
+                            routineName: data.unfinishedRoutineName,
+                            setsDone: data.unfinishedSetsDone ?? 0,
+                            setsTotal: data.unfinishedSetsTotal ?? 0,
+                            busy: _busy,
+                            onResume: () => _resumeWorkout(data.unfinished!),
+                            onDiscard: () => _discardWorkout(data.unfinished!),
+                          ),
                         )
                       else if (previewLoading)
-                        const _PreviewLoadingCard()
+                        padded(const _PreviewLoadingCard())
                       else if (preview != null)
-                        _NextWorkoutCard(
-                          preview: preview,
-                          busy: _busy,
-                          inventory: inventory,
-                          onChange: () => _changeRoutine(preview!.routine.id),
-                          onStart: () => _startWorkout(preview!),
+                        padded(
+                          _NextWorkoutCard(
+                            preview: preview,
+                            busy: _busy,
+                            inventory: inventory,
+                            onChange: () => _changeRoutine(preview!.routine.id),
+                            onStart: () => _startWorkout(preview!),
+                          ),
                         )
                       else
-                        _NoRoutinesCard(
-                          onManageRoutines: widget.onManageRoutines,
+                        padded(
+                          _NoRoutinesCard(
+                            onManageRoutines: widget.onManageRoutines,
+                          ),
                         ),
                       if (data.last != null) ...[
-                        const SectionHeader(title: 'Last workout'),
-                        _LastWorkoutCard(summary: data.last!),
+                        padded(const SectionHeader(title: 'Last workout')),
+                        padded(_LastWorkoutCard(summary: data.last!)),
                       ],
                       const SizedBox(height: 22),
-                      const _ProgressionTip(),
+                      padded(const _ProgressionTip()),
                     ],
                   ),
                   Positioned(
@@ -317,12 +330,13 @@ class _DashboardHeader extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                formatWeekdayDate(now).toUpperCase(),
+                '${formatWeekdayDate(now).toUpperCase()} · UNIT: KG',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
+                style: theme.textTheme.labelSmall?.copyWith(
                   color: scheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.8,
                 ),
               ),
               const SizedBox(height: 4),
@@ -339,27 +353,87 @@ class _DashboardHeader extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 12),
-        SizedBox(
-          width: 48,
-          height: 48,
-          child: IconButton(
-            tooltip: 'Plate calculator',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const PlateCalculatorScreen()),
-            ),
-            style: IconButton.styleFrom(
-              minimumSize: const Size(48, 48),
-              padding: EdgeInsets.zero,
-              backgroundColor: scheme.surfaceContainer,
-              foregroundColor: scheme.onSurface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            icon: const Icon(PhosphorIconsRegular.calculator, size: 20),
+        KeycapButton(
+          label: 'PLATES',
+          icon: PhosphorIconsRegular.calculator,
+          semanticLabel: 'Plate calculator',
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const PlateCalculatorScreen()),
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Block strip (`.block-strip`): recessed well with the block readout on
+/// the left and week LEDs on the right.
+class _BlockStrip extends StatelessWidget {
+  const _BlockStrip({required this.block});
+
+  final BlockContext block;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = theme.extension<OverloadTokens>();
+    final scheme = theme.colorScheme;
+    final String headline;
+    final String sub;
+    if (block.isPaused) {
+      headline = 'BLOCK PAUSED';
+      sub = 'WEEK ${block.week}/${block.lengthWeeks} · RESUME ANYTIME';
+    } else if (block.isDeload) {
+      headline = 'DELOAD · WEEK ${block.week}/${block.lengthWeeks}';
+      sub = 'TARGET RIR ${block.targetRir} · EASE OFF';
+    } else {
+      headline =
+          'BLOCK ${block.blockId} · WEEK ${block.week}/${block.lengthWeeks}';
+      sub = 'TARGET RIR ${block.targetRir} · DELOAD WK ${block.deloadWeek}';
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: tactileWellDecoration(theme),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  headline,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: AppTheme.monoFontFamily,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.4,
+                    color: scheme.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: tokens?.warning ?? scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.7,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          WeekLeds(
+            lengthWeeks: block.lengthWeeks,
+            week: block.week,
+            deloadWeek: block.deloadWeek,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -421,18 +495,21 @@ class _RecoveryStrip extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(top: 10),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (var index = 0; index < entries.length; index++) ...[
-              if (index > 0) const SizedBox(width: 8),
-              _RecoveryChip(
-                label: entries[index].key,
-                pct: _recoveryPct(entries[index].value, now),
-              ),
+      child: HorizontalEdgeFade(
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              for (var index = 0; index < entries.length; index++) ...[
+                if (index > 0) const SizedBox(width: 8),
+                _RecoveryChip(
+                  label: entries[index].key,
+                  pct: _recoveryPct(entries[index].value, now),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -450,12 +527,20 @@ class _RecoveryChip extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final recovered = pct >= 80;
-    final foreground = recovered ? scheme.onPrimaryContainer : scheme.onSurface;
+    final tokens = theme.extension<OverloadTokens>();
+    final foreground = recovered ? scheme.secondary : scheme.onSurface;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
       decoration: BoxDecoration(
-        color: recovered ? scheme.primaryContainer : scheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(999),
+        color: recovered
+            ? tokens?.mintDim
+            : (tokens?.keycap ?? scheme.surfaceContainer),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: recovered
+              ? scheme.secondary.withValues(alpha: 0.45)
+              : (tokens?.keycapBorder ?? scheme.outlineVariant),
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -511,73 +596,69 @@ class _WeekCard extends StatelessWidget {
       volume += summary.volume;
     }
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 15, 16, 16),
-      decoration: calmCardDecoration(theme),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Last 7 days',
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
+    // Telemetry trio (`.telemetry-3`): three recessed wells.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Last 7 days',
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.8,
           ),
-          const SizedBox(height: 14),
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _WeekMetric(value: '$workouts', label: 'Workouts'),
-                ),
-                Container(width: 1, color: scheme.outlineVariant),
-                Expanded(
-                  child: _WeekMetric(value: '$sets', label: 'Sets'),
-                ),
-                Container(width: 1, color: scheme.outlineVariant),
-                Expanded(
-                  child: _WeekMetric(
-                    value: formatCompactNumber(volume.round()),
-                    label: 'kg lifted',
-                  ),
-                ),
-              ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _WeekMetric(value: '$workouts', label: '7D SESSIONS'),
             ),
-          ),
-          if (sets == 0) ...[
-            const SizedBox(height: 12),
-            Text(
-              'No sets logged in the last 7 days.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-                fontWeight: FontWeight.w500,
+            const SizedBox(width: 8),
+            Expanded(
+              child: _WeekMetric(value: '$sets', label: 'SETS LOGGED'),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _WeekMetric(
+                value: formatCompactNumber(volume.round()),
+                label: 'VOLUME KG',
               ),
             ),
           ],
-          if (streakWeeks >= 2) ...[
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Icon(
-                  PhosphorIconsFill.lightning,
-                  size: 14,
-                  color: scheme.primary,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  '$streakWeeks-week streak',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w500,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
+        ),
+        if (sets == 0) ...[
+          const SizedBox(height: 10),
+          Text(
+            'No sets logged in the last 7 days.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+              fontWeight: FontWeight.w500,
             ),
-          ],
+          ),
         ],
-      ),
+        if (streakWeeks >= 2) ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Icon(
+                PhosphorIconsFill.lightning,
+                size: 14,
+                color: scheme.primary,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '$streakWeeks-week streak',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w500,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
     );
   }
 }
@@ -591,34 +672,39 @@ class _WeekMetric extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: theme.textTheme.headlineMedium?.copyWith(
-            fontSize: 22,
-            fontWeight: FontWeight.w700,
-            height: 1.1,
-            fontFeatures: const [FontFeature.tabularFigures()],
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: tactileWellDecoration(theme),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.7,
+            ),
           ),
-        ),
-        const SizedBox(height: 5),
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w500,
+          const SizedBox(height: 4),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontFamily: AppTheme.monoFontFamily,
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.3,
+              color: theme.colorScheme.onSurface,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -638,7 +724,6 @@ class _WeeklyRecapCard extends ConsumerWidget {
     final lastMonday = thisMonday.subtract(const Duration(days: 7));
 
     var thisWorkouts = 0;
-    var thisSets = 0;
     var thisVolume = 0.0;
     var lastWorkouts = 0;
     var lastSets = 0;
@@ -648,7 +733,6 @@ class _WeeklyRecapCard extends ConsumerWidget {
       final monday = _mondayOf(summary.date);
       if (monday == thisMonday) {
         thisWorkouts += 1;
-        thisSets += summary.setsDone;
         thisVolume += summary.volume;
       } else if (monday == lastMonday) {
         lastWorkouts += 1;
@@ -690,7 +774,7 @@ class _WeeklyRecapCard extends ConsumerWidget {
         : pct < 0
         ? '$pct%'
         : '—';
-    final chipColor = pct > 0 ? scheme.primary : scheme.onSurfaceVariant;
+    final chipColor = pct > 0 ? scheme.secondary : scheme.onSurfaceVariant;
 
     String metricLine(int workouts, int sets, double volume) =>
         '$workouts ${workouts == 1 ? 'workout' : 'workouts'} · '
@@ -727,8 +811,8 @@ class _WeeklyRecapCard extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: scheme.surfaceContainer,
-                borderRadius: BorderRadius.circular(999),
+                color: scheme.surfaceContainerLowest,
+                borderRadius: BorderRadius.circular(4),
               ),
               child: Text(
                 chipLabel,
@@ -756,17 +840,17 @@ class _WeeklyRecapCard extends ConsumerWidget {
           children: [
             Text(
               'Weekly recap',
-              style: theme.textTheme.titleSmall?.copyWith(
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
                 fontWeight: FontWeight.w700,
+                letterSpacing: 0.8,
               ),
             ),
             const SizedBox(height: 12),
-            weekRow(
-              'This week',
-              metricLine(thisWorkouts, thisSets, thisVolume),
-              current: true,
-            ),
-            const SizedBox(height: 8),
+            // No "This week" row: the telemetry wells directly above this
+            // card already show this week's sessions/sets/volume. This
+            // card only adds what the wells don't: last week (with the
+            // volume delta chip) and the most-trained muscle.
             weekRow(
               'Last week',
               metricLine(lastWorkouts, lastSets, lastVolume),
@@ -814,30 +898,15 @@ class _ResumeCard extends StatelessWidget {
     final scheme = theme.colorScheme;
     final progress = setsTotal <= 0 ? 0.0 : setsDone / setsTotal;
     return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: scheme.tertiary, width: 1.5),
-      ),
+      padding: const EdgeInsets.all(16),
+      decoration: calmCardDecoration(theme),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: scheme.primary,
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: Icon(
-                  PhosphorIconsFill.play,
-                  color: scheme.onPrimary,
-                  size: 24,
-                ),
-              ),
+              LedDot(color: scheme.primary, size: 9),
               const SizedBox(width: 11),
               Expanded(
                 child: Column(
@@ -875,8 +944,13 @@ class _ResumeCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           ClipRRect(
-            borderRadius: BorderRadius.circular(99),
-            child: LinearProgressIndicator(value: progress, minHeight: 5),
+            borderRadius: BorderRadius.circular(2),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 4,
+              backgroundColor: scheme.surfaceContainerHighest,
+              color: scheme.secondary,
+            ),
           ),
           const SizedBox(height: 7),
           Text(
@@ -891,16 +965,11 @@ class _ResumeCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: FilledButton.icon(
+                child: EngageButton(
+                  label: 'Resume',
+                  icon: PhosphorIconsFill.play,
+                  busy: busy,
                   onPressed: busy ? null : onResume,
-                  icon: busy
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(PhosphorIconsFill.play),
-                  label: const Text('Resume'),
                 ),
               ),
               const SizedBox(width: 8),
@@ -957,59 +1026,27 @@ class _NextWorkoutCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Flexible(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: scheme.primary,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  PhosphorIconsFill.lightning,
-                                  size: 12,
-                                  color: scheme.onPrimary,
-                                ),
-                                const SizedBox(width: 4),
-                                Flexible(
-                                  child: Text(
-                                    'NEXT WORKOUT',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    softWrap: false,
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: scheme.onPrimary,
-                                      fontWeight: FontWeight.w600,
-                                      letterSpacing: 0.4,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                        LedDot(color: scheme.secondary),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'NEXT IN ROTATION',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            softWrap: false,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: scheme.secondary,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.9,
                             ),
                           ),
                         ),
                         const SizedBox(width: 8),
-                        FilledButton.tonalIcon(
+                        KeycapButton(
+                          label: 'SWITCH',
+                          semanticLabel: 'Change routine',
                           onPressed: onChange,
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size(44, 44),
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                          icon: const Icon(
-                            PhosphorIconsRegular.arrowsLeftRight,
-                            size: 16,
-                          ),
-                          label: const Text('Change'),
                         ),
                       ],
                     ),
@@ -1020,32 +1057,23 @@ class _NextWorkoutCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      '${preview.exercises.length} exercises · $totalSets sets',
-                      style: theme.textTheme.bodySmall?.copyWith(
+                      '${preview.exercises.length} EXERCISES · $totalSets WORKING SETS',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
                         color: scheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.7,
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: busy || totalSets == 0 ? null : onStart,
-                        icon: busy
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(PhosphorIconsFill.play),
-                        label: Text(
-                          totalSets == 0
-                              ? 'Add exercises first'
-                              : 'Start workout',
-                        ),
-                      ),
+                    const SizedBox(height: 14),
+                    EngageButton(
+                      label: totalSets == 0
+                          ? 'Add exercises first'
+                          : 'Start workout',
+                      icon: PhosphorIconsFill.play,
+                      busy: busy,
+                      onPressed: busy || totalSets == 0 ? null : onStart,
                     ),
                     if (totalSets == 0) ...[
                       const SizedBox(height: 8),
@@ -1078,6 +1106,7 @@ class _NextWorkoutCard extends StatelessWidget {
                           color: scheme.outlineVariant,
                         ),
                       _PreviewRow(
+                        index: index,
                         item: preview.exercises[index],
                         block: preview.block,
                         inventory: inventory,
@@ -1091,18 +1120,15 @@ class _NextWorkoutCard extends StatelessWidget {
                           vertical: 9,
                         ),
                         decoration: BoxDecoration(
-                          color: scheme.surfaceContainer,
-                          borderRadius: BorderRadius.circular(16),
+                          color: theme.extension<OverloadTokens>()?.well,
+                          border: Border.all(color: scheme.outlineVariant),
+                          borderRadius: BorderRadius.circular(8),
                         ),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(
-                              PhosphorIconsRegular.lightbulb,
-                              size: 16,
-                              color: scheme.primary,
-                            ),
-                            const SizedBox(width: 7),
+                            LedDot(color: scheme.secondary, size: 8),
+                            const SizedBox(width: 9),
                             Expanded(
                               child: Text(
                                 firstTimes == 1
@@ -1126,12 +1152,6 @@ class _NextWorkoutCard extends StatelessWidget {
               ),
             ],
           ),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: Container(height: 3, color: scheme.primary),
-          ),
         ],
       ),
     );
@@ -1140,11 +1160,13 @@ class _NextWorkoutCard extends StatelessWidget {
 
 class _PreviewRow extends StatelessWidget {
   const _PreviewRow({
+    required this.index,
     required this.item,
     required this.block,
     required this.inventory,
   });
 
+  final int index;
   final ExercisePreview item;
   final BlockContext? block;
   final EquipmentInventory inventory;
@@ -1224,6 +1246,21 @@ class _PreviewRow extends StatelessWidget {
         (weight ?? 0) <= 0 ? 'BW' : '+${formatWeight(weight!)}',
       _ => weight == null ? '—' : formatWeight(weight),
     };
+    final plates = exercise.equipment == EquipmentType.barbell && weight != null
+        ? (inventory.barbellLadder.platesFor(weight) ?? const <double>[])
+        : const <double>[];
+    final metaSuffix = switch (exercise.equipment) {
+      EquipmentType.barbell =>
+        weight == null
+            ? 'PLATES ONLY'
+            : plates.isEmpty
+            ? 'EMPTY BAR'
+            : '${plates.map(formatWeight).join(' + ')} PER SIDE',
+      EquipmentType.dumbbell => 'PER HAND',
+      EquipmentType.machine || EquipmentType.cable => 'STACK',
+      EquipmentType.bodyweight => 'BODYWEIGHT',
+    };
+    final tokens = theme.extension<OverloadTokens>();
 
     return InkWell(
       onTap: () => _showWhy(context),
@@ -1234,41 +1271,54 @@ class _PreviewRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Row(
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: muscleGroupTint(scheme, exercise.muscleGroup),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  equipmentIcon(exercise.equipment),
-                  size: 19,
-                  color: scheme.onSurface,
+              SizedBox(
+                width: 24,
+                child: Text(
+                  (index + 1).toString().padLeft(2, '0'),
+                  style: TextStyle(
+                    fontFamily: AppTheme.monoFontFamily,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
               ),
-              const SizedBox(width: 11),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      exercise.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
+                    // Fixed two-line slot: one-line names don't shrink the
+                    // row, so every row's meta line starts at the same
+                    // height and the list rhythm stays even.
+                    SizedBox(
+                      height: 42,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          exercise.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 3),
                     Text(
                       '${setsRepsLabel(routineExercise.sets, routineExercise.repMin, routineExercise.repMax)}'
-                      ' · ${restLabel(routineExercise.restSeconds)} rest',
-                      maxLines: 1,
+                      ' · REST ${restLabel(routineExercise.effectiveRestSeconds).toUpperCase()} · $metaSuffix',
+                      // Two lines: on narrow phones the suffix ("PLATES
+                      // ONLY", per-side breakdown) otherwise ellipsizes
+                      // mid-word ("PLATES ON…").
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
+                      style: TextStyle(
+                        fontFamily: AppTheme.monoFontFamily,
+                        fontSize: 10.5,
                         fontWeight: FontWeight.w500,
+                        letterSpacing: 0.2,
+                        color: scheme.onSurfaceVariant,
                       ),
                     ),
                     if (atMax) ...[
@@ -1292,48 +1342,72 @@ class _PreviewRow extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 148),
+                constraints: const BoxConstraints(maxWidth: 150),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text(
-                      '$load × $reps',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      softWrap: false,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text.rich(
-                      TextSpan(
+                    if (weight == null &&
+                        exercise.equipment != EquipmentType.bodyweight)
+                      Text(
+                        'SET AT WORKOUT',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontFamily: AppTheme.monoFontFamily,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: tokens?.warning ?? scheme.onSurfaceVariant,
+                        ),
+                      )
+                    else
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          WidgetSpan(
-                            alignment: PlaceholderAlignment.middle,
-                            child: Container(
-                              width: 6,
-                              height: 6,
-                              decoration: BoxDecoration(
-                                color: rirColor(rir),
-                                shape: BoxShape.circle,
+                          Flexible(
+                            child: Text(
+                              '$load kg',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              softWrap: false,
+                              style: TextStyle(
+                                fontFamily: AppTheme.monoFontFamily,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: scheme.onSurface,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
                               ),
                             ),
                           ),
-                          TextSpan(text: ' RIR $rir'),
-                          if (weight == null)
-                            const TextSpan(text: ' · set at workout'),
+                          if (plates.isNotEmpty) ...[
+                            const SizedBox(width: 5),
+                            PlateDots(plates: plates),
+                          ],
                         ],
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.right,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0,
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens?.keycap ?? scheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        '× $reps · RIR $rir',
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontFamily: AppTheme.monoFontFamily,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: rirColor(rir),
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
                   ],
@@ -1528,21 +1602,32 @@ class _ProgressionTip extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(16),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      decoration: tactileWellDecoration(theme, radius: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(PhosphorIconsFill.sparkle, size: 16, color: scheme.primary),
-          const SizedBox(width: 9),
+          LedDot(color: scheme.secondary, size: 8),
+          const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              'Targets are automatic. Hit the prescribed reps at the target '
-              'effort and Overload adds a rep. Two genuine misses in a row '
-              'trigger a deload. Tap any target to see the math.',
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: 'Auto-targets active: ',
+                    style: TextStyle(
+                      color: scheme.onSurface,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const TextSpan(
+                    text:
+                        'Hit reps at target RIR and Overload advances reps or '
+                        'plates. Two genuine misses trigger a deload. Tap any '
+                        'target to inspect math.',
+                  ),
+                ],
+              ),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: scheme.onSurfaceVariant,
                 height: 1.45,
@@ -1565,116 +1650,120 @@ class _RoutinePickerSheet extends ConsumerWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final routines = ref.watch(routinesProvider);
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 2, 18, 18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Choose workout',
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.6,
-              ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 2, 18, 0),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Choose workout',
+            style: theme.textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.6,
             ),
-            const SizedBox(height: 4),
-            Text(
-              'Pick any routine for today. Progression is tracked per exercise, '
-              'so the order does not matter.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Pick any routine for today. Progression is tracked per exercise, '
+            'so the order does not matter.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
             ),
-            const SizedBox(height: 12),
-            routines.when(
-              loading: () => const Padding(
-                padding: EdgeInsets.all(28),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-              error: (error, _) => ErrorState(
-                error: error,
-                onRetry: () => ref.invalidate(routinesProvider),
-              ),
-              data: (items) {
-                if (items.isEmpty) {
-                  return const EmptyState(
-                    icon: PhosphorIconsRegular.barbell,
-                    title: 'No routines',
-                    message: 'Create a routine first.',
-                  );
-                }
-                final grouped = groupRoutines(items);
-                Widget sectionHeader(String title) => Padding(
-                  padding: const EdgeInsets.fromLTRB(2, 14, 2, 8),
-                  child: Text(
-                    title.toUpperCase(),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w800,
+          ),
+          const SizedBox(height: 12),
+          routines.when(
+            loading: () => const Padding(
+              padding: EdgeInsets.all(28),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+            error: (error, _) => ErrorState(
+              error: error,
+              onRetry: () => ref.invalidate(routinesProvider),
+            ),
+            data: (items) {
+              if (items.isEmpty) {
+                return const EmptyState(
+                  icon: PhosphorIconsRegular.barbell,
+                  title: 'No routines',
+                  message: 'Create a routine first.',
+                );
+              }
+              final grouped = groupRoutines(items);
+              Widget sectionHeader(String title) => Padding(
+                padding: const EdgeInsets.fromLTRB(2, 14, 2, 8),
+                child: Text(
+                  title.toUpperCase(),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              );
+              Widget routineTile(Routine routine, {String? subtitle}) {
+                final selected = routine.id == selectedId;
+                return ListTile(
+                  tileColor: selected
+                      ? scheme.primaryContainer
+                      : scheme.surfaceContainerLow,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  title: Text(
+                    subtitle ?? routine.name,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
+                  subtitle: subtitle == null ? null : Text(routine.name),
+                  trailing: selected
+                      ? Icon(
+                          PhosphorIconsFill.checkCircle,
+                          color: scheme.primary,
+                          size: 20,
+                        )
+                      : Icon(
+                          PhosphorIconsRegular.caretRight,
+                          color: scheme.onSurfaceVariant,
+                          size: 20,
+                        ),
+                  onTap: () => Navigator.pop(context, routine.id),
                 );
-                Widget routineTile(Routine routine, {String? subtitle}) {
-                  final selected = routine.id == selectedId;
-                  return ListTile(
-                    tileColor: selected
-                        ? scheme.primaryContainer
-                        : scheme.surfaceContainerLow,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    title: Text(
-                      subtitle ?? routine.name,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    subtitle: subtitle == null ? null : Text(routine.name),
-                    trailing: selected
-                        ? Icon(
-                            PhosphorIconsFill.checkCircle,
-                            color: scheme.primary,
-                            size: 20,
-                          )
-                        : Icon(
-                            PhosphorIconsRegular.caretRight,
-                            color: scheme.onSurfaceVariant,
-                            size: 20,
-                          ),
-                    onTap: () => Navigator.pop(context, routine.id),
-                  );
-                }
+              }
 
-                final rows = <Widget>[];
-                void addGap() {
-                  if (rows.isNotEmpty) rows.add(const SizedBox(height: 7));
-                }
+              final rows = <Widget>[];
+              void addGap() {
+                if (rows.isNotEmpty) rows.add(const SizedBox(height: 7));
+              }
 
-                if (grouped.personal.isNotEmpty) {
-                  if (grouped.programs.isNotEmpty) {
-                    rows.add(sectionHeader('Your routines'));
-                  }
-                  for (final routine in grouped.personal) {
-                    addGap();
-                    rows.add(routineTile(routine));
-                  }
+              if (grouped.personal.isNotEmpty) {
+                if (grouped.programs.isNotEmpty) {
+                  rows.add(sectionHeader('Your routines'));
                 }
-                for (final program in grouped.programs) {
-                  rows.add(sectionHeader(program.name));
-                  for (final day in program.days) {
-                    addGap();
-                    rows.add(routineTile(day, subtitle: programDayLabel(day)));
-                  }
+                for (final routine in grouped.personal) {
+                  addGap();
+                  rows.add(routineTile(routine));
                 }
-                return Flexible(
-                  child: ListView(shrinkWrap: true, children: rows),
-                );
-              },
-            ),
-          ],
-        ),
+              }
+              for (final program in grouped.programs) {
+                rows.add(sectionHeader(program.name));
+                for (final day in program.days) {
+                  addGap();
+                  rows.add(routineTile(day, subtitle: programDayLabel(day)));
+                }
+              }
+              return Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: EdgeInsets.only(
+                    bottom: BottomPadding.of(context, minimum: 18),
+                  ),
+                  children: rows,
+                ),
+              );
+            },
+          ),
+        ],
       ),
     );
   }

@@ -65,11 +65,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    // Segmented toggle + both panels visible (scrolled into view).
+    // The segment gates the panels: programs only render once selected
+    // (previously they were always stacked below the routines list).
     expect(
       find.widgetWithText(SegmentedButton<String>, 'Programs'),
       findsOneWidget,
     );
+    await tester.tap(find.widgetWithText(SegmentedButton<String>, 'Programs'));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Upper/Lower'));
     await tester.pumpAndSettle();
     expect(find.text('6 days/wk · Size & Strength'), findsOneWidget);

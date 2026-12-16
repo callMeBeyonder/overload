@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overload — Exercise animation preview (Flutter renders)</title>
+<style>
+  :root{
+    --bg:#090B0E; --surface:#11141A; --ink:#F3F5F8; --muted:#949DAA;
+    --line:#232833; --primary:#34D399; --primary-ink:#05291B;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:920px;margin:0 auto;padding:28px 20px 56px}
+  .eyebrow{
+    display:inline-flex;align-items:center;gap:8px;font-size:11px;font-weight:700;letter-spacing:.12em;
+    text-transform:uppercase;color:var(--primary);border:1px solid var(--line);background:var(--surface);
+    padding:6px 10px;border-radius:999px;
+  }
+  .eyebrow .dot{width:7px;height:7px;border-radius:50%;background:var(--primary)}
+  h1{font-size:30px;line-height:1.12;letter-spacing:-.5px;margin:14px 0 8px;font-weight:800}
+  .lede{color:var(--muted);font-size:15px;line-height:1.55;margin:0;max-width:760px}
+  .lede strong{color:var(--ink)}
+  .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:18px 0}
+  button{
+    appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--ink);
+    font:600 13px Inter,system-ui,sans-serif;padding:10px 14px;border-radius:999px;cursor:pointer;
+    display:inline-flex;align-items:center;gap:8px;min-height:40px;text-decoration:none;
+  }
+  button.primary{background:var(--primary);color:var(--primary-ink);border-color:transparent}
+  a.button{
+    appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--ink);
+    font:600 13px Inter,system-ui,sans-serif;padding:10px 14px;border-radius:999px;cursor:pointer;
+    display:inline-flex;align-items:center;gap:8px;min-height:40px;text-decoration:none;
+  }
+  .stage{
+    position:relative;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#090B0E;
+  }
+  .stage img{display:block;width:100%;height:auto}
+  .stage img.frame-end{position:absolute;inset:0;height:100%;object-fit:cover;opacity:1}
+  .stage.playing img.frame-end{animation:rep 1.7s ease-in-out infinite alternate}
+  @keyframes rep{from{opacity:0}to{opacity:1}}
+  @media (prefers-reduced-motion: reduce){
+    .stage.playing img.frame-end{animation:none}
+  }
+  .caption{color:var(--muted);font-size:12.5px;line-height:1.55;margin-top:12px}
+  .grid-note{
+    background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin-top:18px;
+  }
+  .grid-note h2{margin:0 0 8px;font-size:14px}
+  .grid-note p,.grid-note li{color:var(--muted);font-size:13px;line-height:1.55}
+  .grid-note p{margin:0}
+  .grid-note ul{margin:0;padding-left:17px}
+  .grid-note li{margin:5px 0}
+  .grid-note li strong{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="eyebrow"><span class="dot"></span> Flutter renders — thick stick figures</span>
+  <h1>Exercise animations, as built in Overload</h1>
+  <p class="lede">
+    These are <strong>actual captures from the Flutter <code>CustomPainter</code></strong> (not a mock drawing):
+    36 more program exercises rendered mid-rep and at the end of the rep — the close-grip, seated,
+    band, ring, braced and tempo variants added this round, looping forever in the app. In the app the figure loops smoothly
+    back and forth; here the two captured frames crossfade so you can preview the motion in the browser.
+    The green highlight is the target muscle. Tap <strong>Pause</strong> to freeze on either frame.
+  </p>
+
+  <div class="toolbar">
+    <button id="playBtn" class="primary" type="button">❚❚&nbsp; Pause</button>
+    <a class="button" href="exercise-animation-samples.html">Earlier stick-figure sample →</a>
+  </div>
+
+  <div class="stage playing" id="stage">
+    <img class="frame-mid" src="motion-preview-mid.png" alt="36 exercise figures at mid-rep, darkest theme">
+    <img class="frame-end" src="motion-preview-end.png" alt="36 exercise figures at the end of the rep">
+  </div>
+  <p class="caption">Program variants added this round:</p>
+  <div class="stage playing">
+    <img class="frame-mid" src="motion-preview-a-mid.png" alt="35 core template figures at mid-rep">
+    <img class="frame-end" src="motion-preview-a-end.png" alt="35 core template figures at the end of the rep">
+  </div>
+  <p class="caption">Core templates (all 38 motion kinds):</p>
+  <p class="caption">
+    Note: in the app this animates continuously (and pauses under reduced-motion / on tap).
+    The small square before each caption in these captures is the test harness missing the Material
+    icon font — the play/pause icon itself renders correctly in the real app.
+  </p>
+
+  <div class="grid-note">
+    <h2>What's shown</h2>
+    <ul>
+      <li><strong>Compounds:</strong> back/front/goblet/sissy/single-leg squats, Romanian &amp; seated deadlifts, good mornings, bench/Larsen/machine presses, overhead &amp; Arnold presses, rows (bent-over, Pendlay, one-arm, seated cable, inverted, chest-supported), pull-up, lat pulldowns (incl. one-arm), hip thrust, leg press, lunges &amp; Bulgarian split squats, step-ups, nordic curls, hyperextensions, dips, push-ups &amp; pike push-ups, upright rows.</li>
+      <li><strong>Isolations &amp; core:</strong> curls (standing, preacher, incline, spider, ring/pelican, braced, concentration, front EZ/barbell, hammer &amp; supinated grips), pressdowns, overhead/lying skull-crusher/JM/kickback triceps work, lateral/front/Lu/machine/band/lean-away/high-cable raises, flys (incl. low-to-high, lying dumbbell, ring), face pulls, reverse flys, shrugs &amp; kelso shrugs, calf raises (standing, seated, donkey, machine, dumbbell), crunches (floor, plate, kneeling cable, machine, bicycle), plank, dead bugs, leg extensions/curls (incl. band variants), leg raises (hanging &amp; lying), hip abduction, pullovers, pause &amp; slow-lowering tempo prescriptions.</li>
+      <li><strong>Placement in the app:</strong> exercise detail/editor (live preview while typing) and the active-workout set view. Lists keep the current icon.</li>
+    </ul>
+  </div>
+</div>
+<script>
+  var btn = document.getElementById("playBtn");
+  btn.addEventListener("click", function () {
+    var playing = null;
+    document.querySelectorAll(".stage").forEach(function (stage) {
+      playing = stage.classList.toggle("playing");
+    });
+    btn.innerHTML = playing ? "❚❚&nbsp; Pause" : "▶&nbsp; Play";
+  });
+</script>
+</body>
+</html>

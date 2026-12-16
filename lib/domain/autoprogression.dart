@@ -2266,9 +2266,12 @@ class AutoProgressionEngine {
 
   /// Adjust the next set quietly after the lifter logs the current one.
   ///
-  /// The adjustment is intentionally small: one rep up or down. The load does
-  /// not change mid-exercise unless there is no rep room left, and even then
-  /// the app prefers to hold rather than make a large plate change.
+  /// The adjustment scales mildly with the miss: beyond the deadband it
+  /// moves roughly one rep per two surplus/deficit points, so a set that
+  /// lands far from target (a guessed first-session starting weight, say)
+  /// trims or raises several reps instead of a token one, while a
+  /// near-target set still only nudges by one. The load does not change
+  /// mid-exercise; correcting the load is the between-session engine's job.
   AutoAdjustment adjustNextSet({
     required EquipmentType equipment,
     required int repMin,
@@ -2291,29 +2294,39 @@ class AutoProgressionEngine {
         '${performed.reps} reps + ${performed.rir} RIR = '
         '$expected';
 
-    String loadReason() {
+    String loadReason(int trimmedReps) {
       final weight = next.weight;
       if (weight == null || weight <= 0) {
-        return 'No lighter load is available, so trimming a rep is the '
+        return 'No lighter load is available, so trimming reps is the '
             'smallest change.';
       }
       if (equipment == EquipmentType.bodyweight) {
-        return 'Bodyweight has no lighter load, so trimming a rep is the '
+        return 'Bodyweight has no lighter load, so trimming reps is the '
             'smallest change.';
       }
       final previous = inventory.ladderFor(equipment).previousLoad(weight);
       if (previous == null) {
-        return 'No lighter load is available, so trimming a rep is the '
+        return 'No lighter load is available, so trimming reps is the '
             'smallest change.';
       }
       final ratio = (weight - previous) / weight;
       return 'A drop to ${_weightLabel(previous)} would be a '
-          '${_percent(ratio)} cut. Trimming one rep matches your actual '
+          '${_percent(ratio)} cut. Trimming $trimmedReps '
+          '${trimmedReps == 1 ? 'rep matches' : 'reps match'} your actual '
           'fatigue more closely.';
     }
 
+    final setGap = (next.setNumber - performed.setNumber).clamp(1, 3);
+    final expectedFatigue = profile.fatiguePerSet * setGap;
+    final raiseThreshold = deadband + (expectedFatigue >= 0.6 ? 1 : 0);
+
     if (delta <= -deadband) {
-      final newReps = math.max(low, next.reps - 1);
+      // One rep per two points of deficit beyond the deadband (minimum one),
+      // so a near-target set trims a single rep while a large miss — for
+      // example the first session at a guessed starting weight, off by
+      // eight points — trims several, bounded by the bottom of the range.
+      final stepDown = (-delta - deadband + 2) ~/ 2;
+      final newReps = math.max(low, next.reps - stepDown);
       if (newReps == next.reps) {
         return AutoAdjustment(
           changed: false,
@@ -2324,9 +2337,10 @@ class AutoProgressionEngine {
               'Set ${performed.setNumber} scored $scoreText vs the target '
               '$targetText. Set ${next.setNumber} is already at the bottom of '
               'the range.',
-          reason: loadReason(),
+          reason: loadReason(stepDown),
         );
       }
+      final trimmed = next.reps - newReps;
       return AutoAdjustment(
         changed: true,
         original: next,
@@ -2334,15 +2348,13 @@ class AutoProgressionEngine {
         headline: 'Set ${next.setNumber} trimmed to $newReps reps',
         detail:
             'Set ${performed.setNumber} scored $scoreText vs the target '
-            '$targetText. One rep was trimmed from set ${next.setNumber} so it '
-            'lands where it should without dropping the load.',
-        reason: loadReason(),
+            '$targetText. '
+            '${trimmed == 1 ? 'One rep was' : '$trimmed reps were'} trimmed '
+            'from set ${next.setNumber} so it lands where it should without '
+            'dropping the load.',
+        reason: loadReason(trimmed),
       );
     }
-
-    final setGap = (next.setNumber - performed.setNumber).clamp(1, 3);
-    final expectedFatigue = profile.fatiguePerSet * setGap;
-    final raiseThreshold = deadband + (expectedFatigue >= 0.6 ? 1 : 0);
 
     if (delta >= deadband && delta < raiseThreshold) {
       return AutoAdjustment(
@@ -2362,10 +2374,13 @@ class AutoProgressionEngine {
     }
 
     if (delta >= raiseThreshold) {
+      // Mirror of the downward step: one rep per two surplus points beyond
+      // the raise threshold, bounded by the ceiling for this load.
+      final stepUp = (delta - raiseThreshold + 2) ~/ 2;
       final cap = atMaxLoad
           ? high + profile.maxRepExtension
           : high + profile.coarseJumpRepExtension;
-      final newReps = math.min(cap, next.reps + 1);
+      final newReps = math.min(cap, next.reps + stepUp);
       if (newReps == next.reps) {
         return AutoAdjustment(
           changed: false,
@@ -2379,6 +2394,7 @@ class AutoProgressionEngine {
           reason: 'The load needs to change before another rep makes sense.',
         );
       }
+      final added = newReps - next.reps;
       return AutoAdjustment(
         changed: true,
         original: next,
@@ -2386,11 +2402,12 @@ class AutoProgressionEngine {
         headline: 'Set ${next.setNumber} raised to $newReps reps',
         detail:
             'Set ${performed.setNumber} scored $scoreText vs the target '
-            '$targetText. One rep was added to set ${next.setNumber} without '
-            'changing the load.',
+            '$targetText. '
+            '${added == 1 ? 'One rep was' : '$added reps were'} added to '
+            'set ${next.setNumber} without changing the load.',
         reason:
             'You had more in reserve than prescribed, so the next set can '
-            'ask for one more rep at the same load.',
+            'ask for $added more ${added == 1 ? 'rep' : 'reps'} at the same load.',
       );
     }
 

@@ -4,11 +4,13 @@ import '../core/phosphor_icons.dart';
 
 import '../core/format.dart';
 import '../core/haptics.dart';
+import '../core/theme.dart';
 import '../domain/models.dart';
 import '../state/providers.dart';
 import 'exercise_editor_screen.dart';
 import 'widgets/bottom_insets.dart';
 import 'widgets/common.dart';
+import 'widgets/horizontal_edge_fade.dart';
 
 class ExerciseLibraryScreen extends ConsumerStatefulWidget {
   const ExerciseLibraryScreen({super.key});
@@ -23,6 +25,21 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
   String _query = '';
   bool _showArchived = false;
   EquipmentType? _equipmentFilter;
+
+  final Map<String, GlobalKey> _filterTabKeys = <String, GlobalKey>{};
+
+  String _filterTabKey(EquipmentType? filter) => filter?.name ?? 'all';
+
+  void _scrollFilterTabIntoView(EquipmentType? filter) {
+    final context = _filterTabKeys[_filterTabKey(filter)]?.currentContext;
+    if (context == null) return;
+    Scrollable.ensureVisible(
+      context,
+      alignment: 0.5,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeInOut,
+    );
+  }
 
   @override
   void dispose() {
@@ -136,37 +153,47 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
               ),
             ),
           ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Row(
-              children: [
-                for (final filter in <EquipmentType?>[
-                  null,
-                  EquipmentType.barbell,
-                  EquipmentType.dumbbell,
-                  EquipmentType.bodyweight,
-                  EquipmentType.machine,
-                  EquipmentType.cable,
-                ]) ...[
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 44),
-                    child: ChoiceChip(
-                      label: Text(
-                        filter == null ? 'All' : equipmentLabel(filter),
+          HorizontalEdgeFade(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Row(
+                children: [
+                  for (final filter in <EquipmentType?>[
+                    null,
+                    EquipmentType.barbell,
+                    EquipmentType.dumbbell,
+                    EquipmentType.bodyweight,
+                    EquipmentType.machine,
+                    EquipmentType.cable,
+                  ]) ...[
+                    ConstrainedBox(
+                      key: _filterTabKeys.putIfAbsent(
+                        _filterTabKey(filter),
+                        () => GlobalKey(),
                       ),
-                      selected: _equipmentFilter == filter,
-                      materialTapTargetSize: MaterialTapTargetSize.padded,
-                      onSelected: (selected) {
-                        setState(
-                          () => _equipmentFilter = selected ? filter : null,
-                        );
-                      },
+                      constraints: const BoxConstraints(minHeight: 44),
+                      child: ChoiceChip(
+                        label: Text(
+                          filter == null ? 'All' : equipmentLabel(filter),
+                        ),
+                        selected: _equipmentFilter == filter,
+                        materialTapTargetSize: MaterialTapTargetSize.padded,
+                        onSelected: (selected) {
+                          Haptics.tap();
+                          setState(
+                            () => _equipmentFilter = selected ? filter : null,
+                          );
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            _scrollFilterTabIntoView(selected ? filter : null);
+                          });
+                        },
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
+                    const SizedBox(width: 8),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
           Expanded(
@@ -257,13 +284,22 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                                   width: 42,
                                   height: 42,
                                   decoration: BoxDecoration(
+                                    // Uniform keycap tile (was a random
+                                    // muscle-group tint per exercise).
                                     color: exercise.archived
                                         ? scheme.surfaceContainerHighest
-                                        : muscleGroupTint(
-                                            scheme,
-                                            exercise.muscleGroup,
-                                          ),
-                                    borderRadius: BorderRadius.circular(16),
+                                        : (theme
+                                                  .extension<OverloadTokens>()
+                                                  ?.keycap ??
+                                              scheme.surfaceContainer),
+                                    border: Border.all(
+                                      color:
+                                          theme
+                                              .extension<OverloadTokens>()
+                                              ?.keycapBorder ??
+                                          scheme.outlineVariant,
+                                    ),
+                                    borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Icon(
                                     equipmentIcon(exercise.equipment),
@@ -313,7 +349,14 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                                               color: scheme.onSurfaceVariant,
                                             ),
                                       ),
-                                      if (startingWeight != null) ...[
+                                      // Bodyweight exercises store a 0
+                                      // starting weight; "Starting
+                                      // Bodyweight" just repeats the
+                                      // equipment word on the line above.
+                                      if (startingWeight != null &&
+                                          !(exercise.equipment ==
+                                                  EquipmentType.bodyweight &&
+                                              startingWeight == 0)) ...[
                                         const SizedBox(height: 2),
                                         Text(
                                           'Starting ${loadSummary(exercise, startingWeight)}',

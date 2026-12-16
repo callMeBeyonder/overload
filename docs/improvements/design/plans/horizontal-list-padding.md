@@ -1,4 +1,4 @@
-# Fix: The exercise strip is clipped by the page's side padding
+# Fix: Recovery chips and folder filters stop short of the screen edge
 
 > Follow the steps in order. Run every check. If anything in "STOP if"
 > happens, stop and report instead of improvising.
@@ -8,159 +8,454 @@
 
 ## Why
 
-The focus workout page scrolls vertically with 16px of horizontal padding. The horizontal exercise strip lives inside that padded scroll view, so it stops 16px short of each screen edge and its cards look clipped instead of sliding past. The strip should reach the edges and carry its own inner padding.
+When the page's scrollable has horizontal padding, horizontal lists inside get clipped at the edges instead of sliding past them. The list should reach the edges and carry its own padding.
+
+Today's recovery strip and Routines' folder-filter row are direct children of horizontally padded page lists. Their first and last chips stop at the page padding line instead of sliding naturally to the screen edge.
 
 ## Where
 
 ```dart
-// lib/ui/active_workout_screen.dart:1450
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 26),
-      children: [
-        if (detail != null && detail.exercises.length > 1) ...[
-          _ExerciseStrip(
+// lib/ui/today_screen.dart:218 — current
+ListView(
+  physics: const AlwaysScrollableScrollPhysics(),
+  padding: EdgeInsets.fromLTRB(
+    16,
+    8,
+    16,
+    BottomPadding.of(context, minimum: 30),
+  ),
+  children: [
+    _DashboardHeader(subtitle: subtitle),
+    if (block != null) ...[
+      const SizedBox(height: 10),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: BlockPill(block: block),
+      ),
+    ],
+    _RecoveryStrip(lastTrained: muscleLastTrained),
+    const SizedBox(height: 18),
+    _WeekCard(history: history, streakWeeks: streakWeeks),
+    const _WeeklyRecapCard(),
+    const SizedBox(height: 20),
+    if (data.unfinished != null)
+      _ResumeCard(
+        session: data.unfinished!,
+        routineName: data.unfinishedRoutineName,
+        setsDone: data.unfinishedSetsDone ?? 0,
+        setsTotal: data.unfinishedSetsTotal ?? 0,
+        busy: _busy,
+        onResume: () => _resumeWorkout(data.unfinished!),
+        onDiscard: () => _discardWorkout(data.unfinished!),
+      )
+    else if (previewLoading)
+      const _PreviewLoadingCard()
+    else if (preview != null)
+      _NextWorkoutCard(
+        preview: preview,
+        busy: _busy,
+        inventory: inventory,
+        onChange: () => _changeRoutine(preview!.routine.id),
+        onStart: () => _startWorkout(preview!),
+      )
+    else
+      _NoRoutinesCard(
+        onManageRoutines: widget.onManageRoutines,
+      ),
+    if (data.last != null) ...[
+      const SectionHeader(title: 'Last workout'),
+      _LastWorkoutCard(summary: data.last!),
+    ],
+    const SizedBox(height: 22),
+    const _ProgressionTip(),
+  ],
+),
 ```
 
-The horizontal list inside the strip has no padding of its own:
+```dart
+// lib/ui/today_screen.dart:424 — current
+child: SingleChildScrollView(
+  scrollDirection: Axis.horizontal,
+  child: Row(
+    children: [
+      for (var index = 0; index < entries.length; index++) ...[
+        if (index > 0) const SizedBox(width: 8),
+        _RecoveryChip(
+          label: entries[index].key,
+          pct: _recoveryPct(entries[index].value, now),
+        ),
+      ],
+    ],
+  ),
+),
+```
 
 ```dart
-// lib/ui/active_workout_screen.dart:2275 (after the ShaderMask plan, still the same ListView)
-      child: ListView.separated(
+// lib/ui/routines_screen.dart:219 — current
+child: ListView(
+  physics: const AlwaysScrollableScrollPhysics(),
+  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+  padding: const EdgeInsets.fromLTRB(16, 10, 16, 100),
+  children: [
+    ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
+      child: TextField(
+        controller: _searchController,
+        textInputAction: TextInputAction.search,
+        autocorrect: false,
+        decoration: InputDecoration(
+          hintText: 'Search routines and programs',
+          prefixIcon: const Icon(
+            PhosphorIconsRegular.magnifyingGlass,
+          ),
+          suffixIcon: _query.isNotEmpty
+              ? IconButton(
+                  tooltip: 'Clear search',
+                  icon: const Icon(PhosphorIconsRegular.x),
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() => _query = '');
+                  },
+                )
+              : null,
+        ),
+        onChanged: (value) => setState(() => _query = value),
+      ),
+    ),
+    if (folders.isNotEmpty) ...[
+      const SizedBox(height: 12),
+      SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        itemCount: exercises.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 7),
+        child: Row(
+          children: [
+            for (final folder in <String?>[null, ...folders]) ...[
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: ChoiceChip(
+                  label: Text(folder ?? 'All'),
+                  selected: selectedFolder == folder,
+                  selectedColor: theme.colorScheme.primaryContainer,
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
+                  onSelected: (_) {
+                    Haptics.tap();
+                    setState(() => _selectedFolder = folder);
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+          ],
+        ),
+      ),
+    ],
+    const SizedBox(height: 16),
+    if (hasPrograms) ...[
+      Builder(
+        builder: (context) {
+          final scheme = theme.colorScheme;
+          final surfaceElevated =
+              theme.extension<OverloadTokens>()?.surfaceElevated ??
+              scheme.surfaceContainerHigh;
+          return SizedBox(
+            height: 44,
+            child: SegmentedButton<String>(
+              showSelectedIcon: false,
+              style: ButtonStyle(
+                minimumSize: const WidgetStatePropertyAll(
+                  Size.fromHeight(44),
+                ),
+                backgroundColor: WidgetStateProperty.resolveWith((
+                  states,
+                ) {
+                  return states.contains(WidgetState.selected)
+                      ? surfaceElevated
+                      : scheme.surfaceContainer;
+                }),
+                foregroundColor: WidgetStateProperty.resolveWith((
+                  states,
+                ) {
+                  return states.contains(WidgetState.selected)
+                      ? scheme.onSurface
+                      : scheme.onSurfaceVariant;
+                }),
+                side: const WidgetStatePropertyAll(BorderSide.none),
+                shape: const WidgetStatePropertyAll(
+                  StadiumBorder(),
+                ),
+              ),
+              segments: const [
+                ButtonSegment(
+                  value: 'routines',
+                  label: Text('Routines'),
+                ),
+                ButtonSegment(
+                  value: 'programs',
+                  label: Text('Programs'),
+                ),
+              ],
+              selected: {_programsOnly ? 'programs' : 'routines'},
+              onSelectionChanged: (selection) {
+                Haptics.tap();
+                setState(
+                  () => _programsOnly = selection.first == 'programs',
+                );
+              },
+            ),
+          );
+        },
+      ),
+      const SizedBox(height: 16),
+    ],
+    if (!_programsOnly && visiblePersonal.isNotEmpty) ...[
+      _Panel(
+        title: 'Your routines',
+        trailing: '${visiblePersonal.length}',
+        rows: [
+          for (final routine in visiblePersonal)
+            _RoutineRow(
+              routine: routine,
+              starting: _starting.contains(routine.id),
+              onStart: () => _startRoutine(routine),
+              onTap: () => _editRoutine(context, ref, routine),
+            ),
+        ],
+      ),
+      const SizedBox(height: 16),
+    ],
+    if (visiblePrograms.isNotEmpty) ...[
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Programs',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            '${visiblePrograms.fold<int>(0, (sum, p) => sum + p.days.length)} workouts',
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      for (var i = 0; i < visiblePrograms.length; i++) ...[
+        if (i > 0) const SizedBox(height: 8),
+        Container(
+          decoration: calmCardDecoration(theme),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: _ProgramRow(
+              program: visiblePrograms[i],
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ProgramDetailScreen(
+                    program: visiblePrograms[i],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ],
+    const SizedBox(height: 14),
+    Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Text(
+        'Routines rotate in the order shown on the Today screen. '
+        'Tap a program to open its days, or tap a routine to edit it.',
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+          height: 1.45,
+        ),
+      ),
+    ),
+  ],
+),
 ```
 
 ## The fix
 
-Make the page scroll view edge-to-edge horizontally, add the 16px back around each visual child, and give the strip its own horizontal padding.
+Drop horizontal padding from each page `ListView`, add a local `padded` helper, and wrap every visual child except the horizontal strip and spacers. Give the horizontal strip its own 16 px padding so it reaches the screen edge while its content stays aligned.
 
-### 1. Drop the page's horizontal padding
+This is the same pattern already used by `ActiveWorkoutScreen` in `lib/ui/active_workout_screen.dart:1875`.
 
-```dart
-// target
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(0, 6, 0, 26),
-```
+### Today
 
-### 2. Add a local padding helper
-
-At the top of the same `build` method, before the `return ListView`, add:
+Add this helper inside the `data:` builder, before `return RefreshIndicator`:
 
 ```dart
-    Widget padded(Widget child) => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: child,
-    );
+Widget padded(Widget child) => Padding(
+  padding: const EdgeInsets.symmetric(horizontal: 16),
+  child: child,
+);
 ```
 
-### 3. Wrap every visual child except the strip and spacers
-
-In the `children:` list, wrap each entry that paints content in `padded(...)`:
-
-- `FocusProgressRow` (currently inside `Padding(horizontal: 2)`)
-- `_DeloadBanner`
-- `ReviewBanner`
-- `AdjustmentBanner`
-- `FocusHero`
-- `FocusSetTable`
-- `FocusEffortCard`
-- `FocusSteppersCard`
-- `PlateBreakdown` (currently inside `Padding(horizontal: 4)`)
-- the `targetDiffers` container
-- the notes container
-
-Do not wrap `_ExerciseStrip` or the `SizedBox` spacers. For example:
+Change the page list padding to:
 
 ```dart
-// target
-        padded(
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: FocusProgressRow(
-              done: _doneSets,
-              total: _totalSets,
-              elapsed: _elapsed,
-            ),
-          ),
-        ),
+padding: EdgeInsets.fromLTRB(
+  0,
+  8,
+  0,
+  BottomPadding.of(context, minimum: 30),
+),
 ```
+
+Wrap these children in `padded(...)`:
+
+- `_DashboardHeader`
+- the block `Align`
+- `_WeekCard`
+- `_WeeklyRecapCard`
+- the selected workout card (`_ResumeCard`, `_PreviewLoadingCard`, `_NextWorkoutCard`, or `_NoRoutinesCard`)
+- `SectionHeader(title: 'Last workout')`
+- `_LastWorkoutCard`
+- `_ProgressionTip`
+
+Leave `_RecoveryStrip` and all `SizedBox` spacers unwrapped. The resulting shape is:
 
 ```dart
-// target
-        const SizedBox(height: 12),
-        padded(
-          FocusHero(
-            equipment: view.exercise.equipment,
-            weight: set.targetWeight,
-            reps: set.targetReps,
-            rir: set.targetRir,
-            atMaxLoad: targetAtMax,
-            lastTimeLabel: lastTimeLabel,
-            deltaLabel: deltaLabel,
-            plateCue: plateCue,
-            hasWarnings: hasWarnings,
-            onWhy: () => unawaited(_showWhy()),
-            onEditTarget: () => unawaited(_showTargetEditor()),
-          ),
-        ),
+children: [
+  padded(_DashboardHeader(subtitle: subtitle)),
+  if (block != null) ...[
+    const SizedBox(height: 10),
+    padded(
+      Align(
+        alignment: Alignment.centerLeft,
+        child: BlockPill(block: block),
+      ),
+    ),
+  ],
+  _RecoveryStrip(lastTrained: muscleLastTrained),
+  const SizedBox(height: 18),
+  padded(_WeekCard(history: history, streakWeeks: streakWeeks)),
+  padded(const _WeeklyRecapCard()),
+  const SizedBox(height: 20),
+  // The existing if/else workout-card chain stays the same, but each
+  // returned card is wrapped in padded(...).
+  if (data.last != null) ...[
+    padded(const SectionHeader(title: 'Last workout')),
+    padded(_LastWorkoutCard(summary: data.last!)),
+  ],
+  const SizedBox(height: 22),
+  padded(const _ProgressionTip()),
+],
 ```
 
-### 4. Give the strip its own padding
+Add the strip's own padding:
 
 ```dart
-// target, lib/ui/active_workout_screen.dart:2277
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: exercises.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 7),
+// target — lib/ui/today_screen.dart, _RecoveryStrip
+child: SingleChildScrollView(
+  scrollDirection: Axis.horizontal,
+  padding: const EdgeInsets.symmetric(horizontal: 16),
+  child: Row(
+    // unchanged
+  ),
+),
 ```
 
-If the ShaderMask plan is also applied, keep the `padding` line inside the same `ListView.separated`.
+### Routines
+
+Add the same `padded` helper inside the `data:` builder, before `return RefreshIndicator`:
+
+```dart
+Widget padded(Widget child) => Padding(
+  padding: const EdgeInsets.symmetric(horizontal: 16),
+  child: child,
+);
+```
+
+Change the page list padding to:
+
+```dart
+padding: const EdgeInsets.fromLTRB(0, 10, 0, 100),
+```
+
+Wrap these children in `padded(...)`:
+
+- the search `ConstrainedBox`
+- the programs `SegmentedButton` `Builder`
+- `_Panel(title: 'Your routines', ...)`
+- the `Row` that titles `Programs`
+- every program `Container`
+- the final explanatory `Padding`/`Text`
+
+Leave the folder `SingleChildScrollView` and all `SizedBox` spacers unwrapped. Add the strip's own padding:
+
+```dart
+// target — lib/ui/routines_screen.dart
+SingleChildScrollView(
+  scrollDirection: Axis.horizontal,
+  padding: const EdgeInsets.symmetric(horizontal: 16),
+  child: Row(
+    // unchanged
+  ),
+),
+```
+
+Keep the final note's existing 4 px inset inside the new 16 px wrapper so its visual position does not change.
 
 ## Steps
 
-1. Change the page `ListView` padding to `EdgeInsets.fromLTRB(0, 6, 0, 26)`.
-2. Add the `padded` helper.
-3. Wrap the listed children, leaving the strip and spacers unwrapped.
-4. Add `padding: const EdgeInsets.symmetric(horizontal: 16)` to the strip's horizontal `ListView.separated`.
-5. Run `dart format lib/ui/active_workout_screen.dart`.
+1. In `lib/ui/today_screen.dart`, add the `padded` helper, change the main `ListView` to zero horizontal padding, wrap every listed non-strip child, and add 16 px horizontal padding to `_RecoveryStrip`'s `SingleChildScrollView`.
+2. In `lib/ui/routines_screen.dart`, add the `padded` helper, change the main `ListView` to zero horizontal padding, wrap every listed non-strip child, and add 16 px horizontal padding to the folder-filter `SingleChildScrollView`.
+3. Run `dart format lib/ui/today_screen.dart lib/ui/routines_screen.dart`.
 
 ## Check it
 
-`dart analyze` exits clean. Then:
+`dart analyze` exits clean. Then run:
 
+```text
+grep -c "Widget padded(Widget child)" lib/ui/today_screen.dart
 ```
-grep -c "padding: const EdgeInsets.fromLTRB(0, 6, 0, 26)" lib/ui/active_workout_screen.dart
-```
+
 → 1
 
+```text
+grep -c "Widget padded(Widget child)" lib/ui/routines_screen.dart
 ```
-grep -c "Widget padded(Widget child)" lib/ui/active_workout_screen.dart
-```
+
 → 1
 
+```text
+grep -c "padding: const EdgeInsets.symmetric(horizontal: 16)" lib/ui/today_screen.dart
 ```
-grep -c "padding: const EdgeInsets.symmetric(horizontal: 16)" lib/ui/active_workout_screen.dart
+
+→ at least 1 in `_RecoveryStrip`
+
+```text
+grep -c "padding: const EdgeInsets.symmetric(horizontal: 16)" lib/ui/routines_screen.dart
 ```
-→ at least 1 in `_ExerciseStrip`
+
+→ at least 1 in the folder-filter row
+
+```text
+grep -c "padding: const EdgeInsets.fromLTRB(0, 10, 0, 100)" lib/ui/routines_screen.dart
+```
+
+→ 1
 
 ## Don't touch
 
-- Do not change the strip's card width, height, colors, or the `SizedBox(height: 62)`.
-- Do not wrap the `SizedBox` spacers.
-- No other screens have a horizontal list nested in a padded page scrollable.
-- No other changes.
+- Do not change the empty-routines `ListView`; it contains no horizontal list.
+- Do not change card-contained horizontal strips in History or Progress; they are intentionally inset components, not direct page-level lists.
+- Do not change the active-workout exercise strip; it already follows this pattern.
+- Do not change chip widths, card widths, spacing values, or selection behavior.
+- No new dependencies, refactors, renames, or cleanups beyond this fix.
 
 ## STOP if
 
-- The code at any location in "Where" doesn't match the quoted excerpt (the codebase moved on since this plan was written).
-- The strip visually loses alignment with the page's other cards.
+- The code at any location in "Where" doesn't match the quoted excerpt.
+- The fix seems to require touching something in "Don't touch".
 - A check fails twice.
 
 ## When you're done
 
-The exercise strip now runs edge to edge and its cards scroll past the screen edge, while every other element keeps its 16px margin. Open an active workout with several exercises.
+Today's recovery chips and Routines' folder filters now slide all the way to the screen edge, while every other card keeps the same 16 px margin. Open Today with several recovery chips and Routines with enough folders to overflow, then scroll each row to either end.

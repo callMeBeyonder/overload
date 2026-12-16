@@ -286,7 +286,14 @@ void main() {
             _FakeNotificationService(),
           ),
         ],
-        child: MaterialApp(theme: AppTheme.light(), home: const HomeShell()),
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: child!,
+          ),
+          home: const HomeShell(),
+        ),
       ),
     );
     await tester.pumpAndSettle();

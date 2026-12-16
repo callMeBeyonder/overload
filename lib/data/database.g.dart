@@ -868,8 +868,29 @@ class $RoutinesTable extends Routines
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _inRotationMeta = const VerificationMeta(
+    'inRotation',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, name, position, folder];
+  late final GeneratedColumn<bool> inRotation = GeneratedColumn<bool>(
+    'in_rotation',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("in_rotation" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    position,
+    folder,
+    inRotation,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -905,6 +926,12 @@ class $RoutinesTable extends Routines
         folder.isAcceptableOrUnknown(data['folder']!, _folderMeta),
       );
     }
+    if (data.containsKey('in_rotation')) {
+      context.handle(
+        _inRotationMeta,
+        inRotation.isAcceptableOrUnknown(data['in_rotation']!, _inRotationMeta),
+      );
+    }
     return context;
   }
 
@@ -930,6 +957,10 @@ class $RoutinesTable extends Routines
         DriftSqlType.string,
         data['${effectivePrefix}folder'],
       ),
+      inRotation: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}in_rotation'],
+      )!,
     );
   }
 
@@ -944,11 +975,17 @@ class RoutineRow extends DataClass implements Insertable<RoutineRow> {
   final String name;
   final int position;
   final String? folder;
+
+  /// Whether Today’s automatic rotation may pick this routine next.
+  /// Excluded routines stay fully usable manually (play button, picker,
+  /// editor) — rotation just skips them.
+  final bool inRotation;
   const RoutineRow({
     required this.id,
     required this.name,
     required this.position,
     this.folder,
+    required this.inRotation,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -959,6 +996,7 @@ class RoutineRow extends DataClass implements Insertable<RoutineRow> {
     if (!nullToAbsent || folder != null) {
       map['folder'] = Variable<String>(folder);
     }
+    map['in_rotation'] = Variable<bool>(inRotation);
     return map;
   }
 
@@ -970,6 +1008,7 @@ class RoutineRow extends DataClass implements Insertable<RoutineRow> {
       folder: folder == null && nullToAbsent
           ? const Value.absent()
           : Value(folder),
+      inRotation: Value(inRotation),
     );
   }
 
@@ -983,6 +1022,7 @@ class RoutineRow extends DataClass implements Insertable<RoutineRow> {
       name: serializer.fromJson<String>(json['name']),
       position: serializer.fromJson<int>(json['position']),
       folder: serializer.fromJson<String?>(json['folder']),
+      inRotation: serializer.fromJson<bool>(json['inRotation']),
     );
   }
   @override
@@ -993,6 +1033,7 @@ class RoutineRow extends DataClass implements Insertable<RoutineRow> {
       'name': serializer.toJson<String>(name),
       'position': serializer.toJson<int>(position),
       'folder': serializer.toJson<String?>(folder),
+      'inRotation': serializer.toJson<bool>(inRotation),
     };
   }
 
@@ -1001,11 +1042,13 @@ class RoutineRow extends DataClass implements Insertable<RoutineRow> {
     String? name,
     int? position,
     Value<String?> folder = const Value.absent(),
+    bool? inRotation,
   }) => RoutineRow(
     id: id ?? this.id,
     name: name ?? this.name,
     position: position ?? this.position,
     folder: folder.present ? folder.value : this.folder,
+    inRotation: inRotation ?? this.inRotation,
   );
   RoutineRow copyWithCompanion(RoutinesCompanion data) {
     return RoutineRow(
@@ -1013,6 +1056,9 @@ class RoutineRow extends DataClass implements Insertable<RoutineRow> {
       name: data.name.present ? data.name.value : this.name,
       position: data.position.present ? data.position.value : this.position,
       folder: data.folder.present ? data.folder.value : this.folder,
+      inRotation: data.inRotation.present
+          ? data.inRotation.value
+          : this.inRotation,
     );
   }
 
@@ -1022,13 +1068,14 @@ class RoutineRow extends DataClass implements Insertable<RoutineRow> {
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('position: $position, ')
-          ..write('folder: $folder')
+          ..write('folder: $folder, ')
+          ..write('inRotation: $inRotation')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, position, folder);
+  int get hashCode => Object.hash(id, name, position, folder, inRotation);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1036,7 +1083,8 @@ class RoutineRow extends DataClass implements Insertable<RoutineRow> {
           other.id == this.id &&
           other.name == this.name &&
           other.position == this.position &&
-          other.folder == this.folder);
+          other.folder == this.folder &&
+          other.inRotation == this.inRotation);
 }
 
 class RoutinesCompanion extends UpdateCompanion<RoutineRow> {
@@ -1044,29 +1092,34 @@ class RoutinesCompanion extends UpdateCompanion<RoutineRow> {
   final Value<String> name;
   final Value<int> position;
   final Value<String?> folder;
+  final Value<bool> inRotation;
   const RoutinesCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.position = const Value.absent(),
     this.folder = const Value.absent(),
+    this.inRotation = const Value.absent(),
   });
   RoutinesCompanion.insert({
     this.id = const Value.absent(),
     required String name,
     this.position = const Value.absent(),
     this.folder = const Value.absent(),
+    this.inRotation = const Value.absent(),
   }) : name = Value(name);
   static Insertable<RoutineRow> custom({
     Expression<int>? id,
     Expression<String>? name,
     Expression<int>? position,
     Expression<String>? folder,
+    Expression<bool>? inRotation,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (name != null) 'name': name,
       if (position != null) 'position': position,
       if (folder != null) 'folder': folder,
+      if (inRotation != null) 'in_rotation': inRotation,
     });
   }
 
@@ -1075,12 +1128,14 @@ class RoutinesCompanion extends UpdateCompanion<RoutineRow> {
     Value<String>? name,
     Value<int>? position,
     Value<String?>? folder,
+    Value<bool>? inRotation,
   }) {
     return RoutinesCompanion(
       id: id ?? this.id,
       name: name ?? this.name,
       position: position ?? this.position,
       folder: folder ?? this.folder,
+      inRotation: inRotation ?? this.inRotation,
     );
   }
 
@@ -1099,6 +1154,9 @@ class RoutinesCompanion extends UpdateCompanion<RoutineRow> {
     if (folder.present) {
       map['folder'] = Variable<String>(folder.value);
     }
+    if (inRotation.present) {
+      map['in_rotation'] = Variable<bool>(inRotation.value);
+    }
     return map;
   }
 
@@ -1108,7 +1166,8 @@ class RoutinesCompanion extends UpdateCompanion<RoutineRow> {
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('position: $position, ')
-          ..write('folder: $folder')
+          ..write('folder: $folder, ')
+          ..write('inRotation: $inRotation')
           ..write(')'))
         .toString();
   }
@@ -1241,6 +1300,16 @@ class $RoutineExercisesTable extends RoutineExercises
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _suggestedRestSecondsMeta =
+      const VerificationMeta('suggestedRestSeconds');
+  @override
+  late final GeneratedColumn<int> suggestedRestSeconds = GeneratedColumn<int>(
+    'suggested_rest_seconds',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1253,6 +1322,7 @@ class $RoutineExercisesTable extends RoutineExercises
     restSeconds,
     supersetGroup,
     autoWarmups,
+    suggestedRestSeconds,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1336,6 +1406,15 @@ class $RoutineExercisesTable extends RoutineExercises
         ),
       );
     }
+    if (data.containsKey('suggested_rest_seconds')) {
+      context.handle(
+        _suggestedRestSecondsMeta,
+        suggestedRestSeconds.isAcceptableOrUnknown(
+          data['suggested_rest_seconds']!,
+          _suggestedRestSecondsMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1385,6 +1464,10 @@ class $RoutineExercisesTable extends RoutineExercises
         DriftSqlType.bool,
         data['${effectivePrefix}auto_warmups'],
       )!,
+      suggestedRestSeconds: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}suggested_rest_seconds'],
+      ),
     );
   }
 
@@ -1406,6 +1489,12 @@ class RoutineExerciseRow extends DataClass
   final int restSeconds;
   final int? supersetGroup;
   final bool autoWarmups;
+
+  /// Learned rest duration from actual rests taken (EMA, snapped to 15s).
+  /// Null until enough rests are observed; when present it overrides
+  /// [restSeconds] for new sessions. Cleared when the prescription is
+  /// edited manually.
+  final int? suggestedRestSeconds;
   const RoutineExerciseRow({
     required this.id,
     required this.routineId,
@@ -1417,6 +1506,7 @@ class RoutineExerciseRow extends DataClass
     required this.restSeconds,
     this.supersetGroup,
     required this.autoWarmups,
+    this.suggestedRestSeconds,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1433,6 +1523,9 @@ class RoutineExerciseRow extends DataClass
       map['superset_group'] = Variable<int>(supersetGroup);
     }
     map['auto_warmups'] = Variable<bool>(autoWarmups);
+    if (!nullToAbsent || suggestedRestSeconds != null) {
+      map['suggested_rest_seconds'] = Variable<int>(suggestedRestSeconds);
+    }
     return map;
   }
 
@@ -1450,6 +1543,9 @@ class RoutineExerciseRow extends DataClass
           ? const Value.absent()
           : Value(supersetGroup),
       autoWarmups: Value(autoWarmups),
+      suggestedRestSeconds: suggestedRestSeconds == null && nullToAbsent
+          ? const Value.absent()
+          : Value(suggestedRestSeconds),
     );
   }
 
@@ -1469,6 +1565,9 @@ class RoutineExerciseRow extends DataClass
       restSeconds: serializer.fromJson<int>(json['restSeconds']),
       supersetGroup: serializer.fromJson<int?>(json['supersetGroup']),
       autoWarmups: serializer.fromJson<bool>(json['autoWarmups']),
+      suggestedRestSeconds: serializer.fromJson<int?>(
+        json['suggestedRestSeconds'],
+      ),
     );
   }
   @override
@@ -1485,6 +1584,7 @@ class RoutineExerciseRow extends DataClass
       'restSeconds': serializer.toJson<int>(restSeconds),
       'supersetGroup': serializer.toJson<int?>(supersetGroup),
       'autoWarmups': serializer.toJson<bool>(autoWarmups),
+      'suggestedRestSeconds': serializer.toJson<int?>(suggestedRestSeconds),
     };
   }
 
@@ -1499,6 +1599,7 @@ class RoutineExerciseRow extends DataClass
     int? restSeconds,
     Value<int?> supersetGroup = const Value.absent(),
     bool? autoWarmups,
+    Value<int?> suggestedRestSeconds = const Value.absent(),
   }) => RoutineExerciseRow(
     id: id ?? this.id,
     routineId: routineId ?? this.routineId,
@@ -1512,6 +1613,9 @@ class RoutineExerciseRow extends DataClass
         ? supersetGroup.value
         : this.supersetGroup,
     autoWarmups: autoWarmups ?? this.autoWarmups,
+    suggestedRestSeconds: suggestedRestSeconds.present
+        ? suggestedRestSeconds.value
+        : this.suggestedRestSeconds,
   );
   RoutineExerciseRow copyWithCompanion(RoutineExercisesCompanion data) {
     return RoutineExerciseRow(
@@ -1533,6 +1637,9 @@ class RoutineExerciseRow extends DataClass
       autoWarmups: data.autoWarmups.present
           ? data.autoWarmups.value
           : this.autoWarmups,
+      suggestedRestSeconds: data.suggestedRestSeconds.present
+          ? data.suggestedRestSeconds.value
+          : this.suggestedRestSeconds,
     );
   }
 
@@ -1548,7 +1655,8 @@ class RoutineExerciseRow extends DataClass
           ..write('repMax: $repMax, ')
           ..write('restSeconds: $restSeconds, ')
           ..write('supersetGroup: $supersetGroup, ')
-          ..write('autoWarmups: $autoWarmups')
+          ..write('autoWarmups: $autoWarmups, ')
+          ..write('suggestedRestSeconds: $suggestedRestSeconds')
           ..write(')'))
         .toString();
   }
@@ -1565,6 +1673,7 @@ class RoutineExerciseRow extends DataClass
     restSeconds,
     supersetGroup,
     autoWarmups,
+    suggestedRestSeconds,
   );
   @override
   bool operator ==(Object other) =>
@@ -1579,7 +1688,8 @@ class RoutineExerciseRow extends DataClass
           other.repMax == this.repMax &&
           other.restSeconds == this.restSeconds &&
           other.supersetGroup == this.supersetGroup &&
-          other.autoWarmups == this.autoWarmups);
+          other.autoWarmups == this.autoWarmups &&
+          other.suggestedRestSeconds == this.suggestedRestSeconds);
 }
 
 class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
@@ -1593,6 +1703,7 @@ class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
   final Value<int> restSeconds;
   final Value<int?> supersetGroup;
   final Value<bool> autoWarmups;
+  final Value<int?> suggestedRestSeconds;
   const RoutineExercisesCompanion({
     this.id = const Value.absent(),
     this.routineId = const Value.absent(),
@@ -1604,6 +1715,7 @@ class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
     this.restSeconds = const Value.absent(),
     this.supersetGroup = const Value.absent(),
     this.autoWarmups = const Value.absent(),
+    this.suggestedRestSeconds = const Value.absent(),
   });
   RoutineExercisesCompanion.insert({
     this.id = const Value.absent(),
@@ -1616,6 +1728,7 @@ class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
     this.restSeconds = const Value.absent(),
     this.supersetGroup = const Value.absent(),
     this.autoWarmups = const Value.absent(),
+    this.suggestedRestSeconds = const Value.absent(),
   }) : routineId = Value(routineId),
        exerciseId = Value(exerciseId);
   static Insertable<RoutineExerciseRow> custom({
@@ -1629,6 +1742,7 @@ class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
     Expression<int>? restSeconds,
     Expression<int>? supersetGroup,
     Expression<bool>? autoWarmups,
+    Expression<int>? suggestedRestSeconds,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -1641,6 +1755,8 @@ class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
       if (restSeconds != null) 'rest_seconds': restSeconds,
       if (supersetGroup != null) 'superset_group': supersetGroup,
       if (autoWarmups != null) 'auto_warmups': autoWarmups,
+      if (suggestedRestSeconds != null)
+        'suggested_rest_seconds': suggestedRestSeconds,
     });
   }
 
@@ -1655,6 +1771,7 @@ class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
     Value<int>? restSeconds,
     Value<int?>? supersetGroup,
     Value<bool>? autoWarmups,
+    Value<int?>? suggestedRestSeconds,
   }) {
     return RoutineExercisesCompanion(
       id: id ?? this.id,
@@ -1667,6 +1784,7 @@ class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
       restSeconds: restSeconds ?? this.restSeconds,
       supersetGroup: supersetGroup ?? this.supersetGroup,
       autoWarmups: autoWarmups ?? this.autoWarmups,
+      suggestedRestSeconds: suggestedRestSeconds ?? this.suggestedRestSeconds,
     );
   }
 
@@ -1703,6 +1821,9 @@ class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
     if (autoWarmups.present) {
       map['auto_warmups'] = Variable<bool>(autoWarmups.value);
     }
+    if (suggestedRestSeconds.present) {
+      map['suggested_rest_seconds'] = Variable<int>(suggestedRestSeconds.value);
+    }
     return map;
   }
 
@@ -1718,7 +1839,8 @@ class RoutineExercisesCompanion extends UpdateCompanion<RoutineExerciseRow> {
           ..write('repMax: $repMax, ')
           ..write('restSeconds: $restSeconds, ')
           ..write('supersetGroup: $supersetGroup, ')
-          ..write('autoWarmups: $autoWarmups')
+          ..write('autoWarmups: $autoWarmups, ')
+          ..write('suggestedRestSeconds: $suggestedRestSeconds')
           ..write(')'))
         .toString();
   }
@@ -2917,6 +3039,20 @@ class $SessionExercisesTable extends SessionExercises
     requiredDuringInsert: false,
     defaultValue: const Constant('load_reps'),
   );
+  static const VerificationMeta _routineExerciseIdMeta = const VerificationMeta(
+    'routineExerciseId',
+  );
+  @override
+  late final GeneratedColumn<int> routineExerciseId = GeneratedColumn<int>(
+    'routine_exercise_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES routine_exercises (id)',
+    ),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -2932,6 +3068,7 @@ class $SessionExercisesTable extends SessionExercises
     whyJson,
     supersetGroup,
     metricType,
+    routineExerciseId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3033,6 +3170,15 @@ class $SessionExercisesTable extends SessionExercises
         metricType.isAcceptableOrUnknown(data['metric_type']!, _metricTypeMeta),
       );
     }
+    if (data.containsKey('routine_exercise_id')) {
+      context.handle(
+        _routineExerciseIdMeta,
+        routineExerciseId.isAcceptableOrUnknown(
+          data['routine_exercise_id']!,
+          _routineExerciseIdMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -3094,6 +3240,10 @@ class $SessionExercisesTable extends SessionExercises
         DriftSqlType.string,
         data['${effectivePrefix}metric_type'],
       )!,
+      routineExerciseId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}routine_exercise_id'],
+      ),
     );
   }
 
@@ -3118,6 +3268,7 @@ class SessionExerciseRow extends DataClass
   final String? whyJson;
   final int? supersetGroup;
   final String metricType;
+  final int? routineExerciseId;
   const SessionExerciseRow({
     required this.id,
     required this.sessionId,
@@ -3132,6 +3283,7 @@ class SessionExerciseRow extends DataClass
     this.whyJson,
     this.supersetGroup,
     required this.metricType,
+    this.routineExerciseId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3153,6 +3305,9 @@ class SessionExerciseRow extends DataClass
       map['superset_group'] = Variable<int>(supersetGroup);
     }
     map['metric_type'] = Variable<String>(metricType);
+    if (!nullToAbsent || routineExerciseId != null) {
+      map['routine_exercise_id'] = Variable<int>(routineExerciseId);
+    }
     return map;
   }
 
@@ -3175,6 +3330,9 @@ class SessionExerciseRow extends DataClass
           ? const Value.absent()
           : Value(supersetGroup),
       metricType: Value(metricType),
+      routineExerciseId: routineExerciseId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(routineExerciseId),
     );
   }
 
@@ -3197,6 +3355,7 @@ class SessionExerciseRow extends DataClass
       whyJson: serializer.fromJson<String?>(json['whyJson']),
       supersetGroup: serializer.fromJson<int?>(json['supersetGroup']),
       metricType: serializer.fromJson<String>(json['metricType']),
+      routineExerciseId: serializer.fromJson<int?>(json['routineExerciseId']),
     );
   }
   @override
@@ -3216,6 +3375,7 @@ class SessionExerciseRow extends DataClass
       'whyJson': serializer.toJson<String?>(whyJson),
       'supersetGroup': serializer.toJson<int?>(supersetGroup),
       'metricType': serializer.toJson<String>(metricType),
+      'routineExerciseId': serializer.toJson<int?>(routineExerciseId),
     };
   }
 
@@ -3233,6 +3393,7 @@ class SessionExerciseRow extends DataClass
     Value<String?> whyJson = const Value.absent(),
     Value<int?> supersetGroup = const Value.absent(),
     String? metricType,
+    Value<int?> routineExerciseId = const Value.absent(),
   }) => SessionExerciseRow(
     id: id ?? this.id,
     sessionId: sessionId ?? this.sessionId,
@@ -3249,6 +3410,9 @@ class SessionExerciseRow extends DataClass
         ? supersetGroup.value
         : this.supersetGroup,
     metricType: metricType ?? this.metricType,
+    routineExerciseId: routineExerciseId.present
+        ? routineExerciseId.value
+        : this.routineExerciseId,
   );
   SessionExerciseRow copyWithCompanion(SessionExercisesCompanion data) {
     return SessionExerciseRow(
@@ -3275,6 +3439,9 @@ class SessionExerciseRow extends DataClass
       metricType: data.metricType.present
           ? data.metricType.value
           : this.metricType,
+      routineExerciseId: data.routineExerciseId.present
+          ? data.routineExerciseId.value
+          : this.routineExerciseId,
     );
   }
 
@@ -3293,7 +3460,8 @@ class SessionExerciseRow extends DataClass
           ..write('equipment: $equipment, ')
           ..write('whyJson: $whyJson, ')
           ..write('supersetGroup: $supersetGroup, ')
-          ..write('metricType: $metricType')
+          ..write('metricType: $metricType, ')
+          ..write('routineExerciseId: $routineExerciseId')
           ..write(')'))
         .toString();
   }
@@ -3313,6 +3481,7 @@ class SessionExerciseRow extends DataClass
     whyJson,
     supersetGroup,
     metricType,
+    routineExerciseId,
   );
   @override
   bool operator ==(Object other) =>
@@ -3330,7 +3499,8 @@ class SessionExerciseRow extends DataClass
           other.equipment == this.equipment &&
           other.whyJson == this.whyJson &&
           other.supersetGroup == this.supersetGroup &&
-          other.metricType == this.metricType);
+          other.metricType == this.metricType &&
+          other.routineExerciseId == this.routineExerciseId);
 }
 
 class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
@@ -3347,6 +3517,7 @@ class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
   final Value<String?> whyJson;
   final Value<int?> supersetGroup;
   final Value<String> metricType;
+  final Value<int?> routineExerciseId;
   const SessionExercisesCompanion({
     this.id = const Value.absent(),
     this.sessionId = const Value.absent(),
@@ -3361,6 +3532,7 @@ class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
     this.whyJson = const Value.absent(),
     this.supersetGroup = const Value.absent(),
     this.metricType = const Value.absent(),
+    this.routineExerciseId = const Value.absent(),
   });
   SessionExercisesCompanion.insert({
     this.id = const Value.absent(),
@@ -3376,6 +3548,7 @@ class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
     this.whyJson = const Value.absent(),
     this.supersetGroup = const Value.absent(),
     this.metricType = const Value.absent(),
+    this.routineExerciseId = const Value.absent(),
   }) : sessionId = Value(sessionId),
        exerciseId = Value(exerciseId);
   static Insertable<SessionExerciseRow> custom({
@@ -3392,6 +3565,7 @@ class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
     Expression<String>? whyJson,
     Expression<int>? supersetGroup,
     Expression<String>? metricType,
+    Expression<int>? routineExerciseId,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -3407,6 +3581,7 @@ class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
       if (whyJson != null) 'why_json': whyJson,
       if (supersetGroup != null) 'superset_group': supersetGroup,
       if (metricType != null) 'metric_type': metricType,
+      if (routineExerciseId != null) 'routine_exercise_id': routineExerciseId,
     });
   }
 
@@ -3424,6 +3599,7 @@ class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
     Value<String?>? whyJson,
     Value<int?>? supersetGroup,
     Value<String>? metricType,
+    Value<int?>? routineExerciseId,
   }) {
     return SessionExercisesCompanion(
       id: id ?? this.id,
@@ -3439,6 +3615,7 @@ class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
       whyJson: whyJson ?? this.whyJson,
       supersetGroup: supersetGroup ?? this.supersetGroup,
       metricType: metricType ?? this.metricType,
+      routineExerciseId: routineExerciseId ?? this.routineExerciseId,
     );
   }
 
@@ -3484,6 +3661,9 @@ class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
     if (metricType.present) {
       map['metric_type'] = Variable<String>(metricType.value);
     }
+    if (routineExerciseId.present) {
+      map['routine_exercise_id'] = Variable<int>(routineExerciseId.value);
+    }
     return map;
   }
 
@@ -3502,7 +3682,8 @@ class SessionExercisesCompanion extends UpdateCompanion<SessionExerciseRow> {
           ..write('equipment: $equipment, ')
           ..write('whyJson: $whyJson, ')
           ..write('supersetGroup: $supersetGroup, ')
-          ..write('metricType: $metricType')
+          ..write('metricType: $metricType, ')
+          ..write('routineExerciseId: $routineExerciseId')
           ..write(')'))
         .toString();
   }
@@ -6727,6 +6908,7 @@ typedef $$RoutinesTableCreateCompanionBuilder =
       required String name,
       Value<int> position,
       Value<String?> folder,
+      Value<bool> inRotation,
     });
 typedef $$RoutinesTableUpdateCompanionBuilder =
     RoutinesCompanion Function({
@@ -6734,6 +6916,7 @@ typedef $$RoutinesTableUpdateCompanionBuilder =
       Value<String> name,
       Value<int> position,
       Value<String?> folder,
+      Value<bool> inRotation,
     });
 
 final class $$RoutinesTableReferences
@@ -6807,6 +6990,11 @@ class $$RoutinesTableFilterComposer
 
   ColumnFilters<String> get folder => $composableBuilder(
     column: $table.folder,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get inRotation => $composableBuilder(
+    column: $table.inRotation,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6889,6 +7077,11 @@ class $$RoutinesTableOrderingComposer
     column: $table.folder,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get inRotation => $composableBuilder(
+    column: $table.inRotation,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$RoutinesTableAnnotationComposer
@@ -6911,6 +7104,11 @@ class $$RoutinesTableAnnotationComposer
 
   GeneratedColumn<String> get folder =>
       $composableBuilder(column: $table.folder, builder: (column) => column);
+
+  GeneratedColumn<bool> get inRotation => $composableBuilder(
+    column: $table.inRotation,
+    builder: (column) => column,
+  );
 
   Expression<T> routineExercisesRefs<T extends Object>(
     Expression<T> Function($$RoutineExercisesTableAnnotationComposer a) f,
@@ -6998,11 +7196,13 @@ class $$RoutinesTableTableManager
                 Value<String> name = const Value.absent(),
                 Value<int> position = const Value.absent(),
                 Value<String?> folder = const Value.absent(),
+                Value<bool> inRotation = const Value.absent(),
               }) => RoutinesCompanion(
                 id: id,
                 name: name,
                 position: position,
                 folder: folder,
+                inRotation: inRotation,
               ),
           createCompanionCallback:
               ({
@@ -7010,11 +7210,13 @@ class $$RoutinesTableTableManager
                 required String name,
                 Value<int> position = const Value.absent(),
                 Value<String?> folder = const Value.absent(),
+                Value<bool> inRotation = const Value.absent(),
               }) => RoutinesCompanion.insert(
                 id: id,
                 name: name,
                 position: position,
                 folder: folder,
+                inRotation: inRotation,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -7112,6 +7314,7 @@ typedef $$RoutineExercisesTableCreateCompanionBuilder =
       Value<int> restSeconds,
       Value<int?> supersetGroup,
       Value<bool> autoWarmups,
+      Value<int?> suggestedRestSeconds,
     });
 typedef $$RoutineExercisesTableUpdateCompanionBuilder =
     RoutineExercisesCompanion Function({
@@ -7125,6 +7328,7 @@ typedef $$RoutineExercisesTableUpdateCompanionBuilder =
       Value<int> restSeconds,
       Value<int?> supersetGroup,
       Value<bool> autoWarmups,
+      Value<int?> suggestedRestSeconds,
     });
 
 final class $$RoutineExercisesTableReferences
@@ -7171,6 +7375,26 @@ final class $$RoutineExercisesTableReferences
     if (item == null) return manager;
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static MultiTypedResultKey<$SessionExercisesTable, List<SessionExerciseRow>>
+  _sessionExercisesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.sessionExercises,
+    aliasName: 'routine_exercises__id__session_exercises__routine_exercise_id',
+  );
+
+  $$SessionExercisesTableProcessedTableManager get sessionExercisesRefs {
+    final manager = $$SessionExercisesTableTableManager(
+      $_db,
+      $_db.sessionExercises,
+    ).filter((f) => f.routineExerciseId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _sessionExercisesRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
     );
   }
 }
@@ -7224,6 +7448,11 @@ class $$RoutineExercisesTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<int> get suggestedRestSeconds => $composableBuilder(
+    column: $table.suggestedRestSeconds,
+    builder: (column) => ColumnFilters(column),
+  );
+
   $$RoutinesTableFilterComposer get routineId {
     final $$RoutinesTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -7268,6 +7497,31 @@ class $$RoutineExercisesTableFilterComposer
           ),
     );
     return composer;
+  }
+
+  Expression<bool> sessionExercisesRefs(
+    Expression<bool> Function($$SessionExercisesTableFilterComposer f) f,
+  ) {
+    final $$SessionExercisesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.sessionExercises,
+      getReferencedColumn: (t) => t.routineExerciseId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SessionExercisesTableFilterComposer(
+            $db: $db,
+            $table: $db.sessionExercises,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
   }
 }
 
@@ -7317,6 +7571,11 @@ class $$RoutineExercisesTableOrderingComposer
 
   ColumnOrderings<bool> get autoWarmups => $composableBuilder(
     column: $table.autoWarmups,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get suggestedRestSeconds => $composableBuilder(
+    column: $table.suggestedRestSeconds,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -7406,6 +7665,11 @@ class $$RoutineExercisesTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<int> get suggestedRestSeconds => $composableBuilder(
+    column: $table.suggestedRestSeconds,
+    builder: (column) => column,
+  );
+
   $$RoutinesTableAnnotationComposer get routineId {
     final $$RoutinesTableAnnotationComposer composer = $composerBuilder(
       composer: this,
@@ -7451,6 +7715,31 @@ class $$RoutineExercisesTableAnnotationComposer
     );
     return composer;
   }
+
+  Expression<T> sessionExercisesRefs<T extends Object>(
+    Expression<T> Function($$SessionExercisesTableAnnotationComposer a) f,
+  ) {
+    final $$SessionExercisesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.sessionExercises,
+      getReferencedColumn: (t) => t.routineExerciseId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SessionExercisesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.sessionExercises,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$RoutineExercisesTableTableManager
@@ -7466,7 +7755,11 @@ class $$RoutineExercisesTableTableManager
           $$RoutineExercisesTableUpdateCompanionBuilder,
           (RoutineExerciseRow, $$RoutineExercisesTableReferences),
           RoutineExerciseRow,
-          PrefetchHooks Function({bool routineId, bool exerciseId})
+          PrefetchHooks Function({
+            bool routineId,
+            bool exerciseId,
+            bool sessionExercisesRefs,
+          })
         > {
   $$RoutineExercisesTableTableManager(
     _$AppDatabase db,
@@ -7493,6 +7786,7 @@ class $$RoutineExercisesTableTableManager
                 Value<int> restSeconds = const Value.absent(),
                 Value<int?> supersetGroup = const Value.absent(),
                 Value<bool> autoWarmups = const Value.absent(),
+                Value<int?> suggestedRestSeconds = const Value.absent(),
               }) => RoutineExercisesCompanion(
                 id: id,
                 routineId: routineId,
@@ -7504,6 +7798,7 @@ class $$RoutineExercisesTableTableManager
                 restSeconds: restSeconds,
                 supersetGroup: supersetGroup,
                 autoWarmups: autoWarmups,
+                suggestedRestSeconds: suggestedRestSeconds,
               ),
           createCompanionCallback:
               ({
@@ -7517,6 +7812,7 @@ class $$RoutineExercisesTableTableManager
                 Value<int> restSeconds = const Value.absent(),
                 Value<int?> supersetGroup = const Value.absent(),
                 Value<bool> autoWarmups = const Value.absent(),
+                Value<int?> suggestedRestSeconds = const Value.absent(),
               }) => RoutineExercisesCompanion.insert(
                 id: id,
                 routineId: routineId,
@@ -7528,6 +7824,7 @@ class $$RoutineExercisesTableTableManager
                 restSeconds: restSeconds,
                 supersetGroup: supersetGroup,
                 autoWarmups: autoWarmups,
+                suggestedRestSeconds: suggestedRestSeconds,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -7539,64 +7836,92 @@ class $$RoutineExercisesTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({routineId = false, exerciseId = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [],
-              addJoins:
-                  <
-                    T extends TableManagerState<
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic
-                    >
-                  >(state) {
-                    if (routineId) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.routineId,
-                                referencedTable:
-                                    $$RoutineExercisesTableReferences
-                                        ._routineIdTable(db),
-                                referencedColumn:
-                                    $$RoutineExercisesTableReferences
-                                        ._routineIdTable(db)
-                                        .id,
-                              )
-                              as T;
-                    }
-                    if (exerciseId) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.exerciseId,
-                                referencedTable:
-                                    $$RoutineExercisesTableReferences
-                                        ._exerciseIdTable(db),
-                                referencedColumn:
-                                    $$RoutineExercisesTableReferences
-                                        ._exerciseIdTable(db)
-                                        .id,
-                              )
-                              as T;
-                    }
+          prefetchHooksCallback:
+              ({
+                routineId = false,
+                exerciseId = false,
+                sessionExercisesRefs = false,
+              }) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (sessionExercisesRefs) db.sessionExercises,
+                  ],
+                  addJoins:
+                      <
+                        T extends TableManagerState<
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic
+                        >
+                      >(state) {
+                        if (routineId) {
+                          state =
+                              state.withJoin(
+                                    currentTable: table,
+                                    currentColumn: table.routineId,
+                                    referencedTable:
+                                        $$RoutineExercisesTableReferences
+                                            ._routineIdTable(db),
+                                    referencedColumn:
+                                        $$RoutineExercisesTableReferences
+                                            ._routineIdTable(db)
+                                            .id,
+                                  )
+                                  as T;
+                        }
+                        if (exerciseId) {
+                          state =
+                              state.withJoin(
+                                    currentTable: table,
+                                    currentColumn: table.exerciseId,
+                                    referencedTable:
+                                        $$RoutineExercisesTableReferences
+                                            ._exerciseIdTable(db),
+                                    referencedColumn:
+                                        $$RoutineExercisesTableReferences
+                                            ._exerciseIdTable(db)
+                                            .id,
+                                  )
+                                  as T;
+                        }
 
-                    return state;
+                        return state;
+                      },
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (sessionExercisesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          RoutineExerciseRow,
+                          $RoutineExercisesTable,
+                          SessionExerciseRow,
+                          $SessionExercisesTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$RoutineExercisesTableReferences
+                              ._sessionExercisesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$RoutineExercisesTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).sessionExercisesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'routine_exercise_id',
+                          typedResults: items,
+                        ),
+                    ];
                   },
-              getPrefetchedDataCallback: (items) async {
-                return [];
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -7613,7 +7938,11 @@ typedef $$RoutineExercisesTableProcessedTableManager =
       $$RoutineExercisesTableUpdateCompanionBuilder,
       (RoutineExerciseRow, $$RoutineExercisesTableReferences),
       RoutineExerciseRow,
-      PrefetchHooks Function({bool routineId, bool exerciseId})
+      PrefetchHooks Function({
+        bool routineId,
+        bool exerciseId,
+        bool sessionExercisesRefs,
+      })
     >;
 typedef $$TrainingBlocksTableCreateCompanionBuilder =
     TrainingBlocksCompanion Function({
@@ -8582,6 +8911,7 @@ typedef $$SessionExercisesTableCreateCompanionBuilder =
       Value<String?> whyJson,
       Value<int?> supersetGroup,
       Value<String> metricType,
+      Value<int?> routineExerciseId,
     });
 typedef $$SessionExercisesTableUpdateCompanionBuilder =
     SessionExercisesCompanion Function({
@@ -8598,6 +8928,7 @@ typedef $$SessionExercisesTableUpdateCompanionBuilder =
       Value<String?> whyJson,
       Value<int?> supersetGroup,
       Value<String> metricType,
+      Value<int?> routineExerciseId,
     });
 
 final class $$SessionExercisesTableReferences
@@ -8642,6 +8973,25 @@ final class $$SessionExercisesTableReferences
       $_db.exercises,
     ).filter((f) => f.id.sqlEquals($_column));
     final item = $_typedResult.readTableOrNull(_exerciseIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $RoutineExercisesTable _routineExerciseIdTable(_$AppDatabase db) =>
+      db.routineExercises.createAlias(
+        'session_exercises__routine_exercise_id__routine_exercises__id',
+      );
+
+  $$RoutineExercisesTableProcessedTableManager? get routineExerciseId {
+    final $_column = $_itemColumn<int>('routine_exercise_id');
+    if ($_column == null) return null;
+    final manager = $$RoutineExercisesTableTableManager(
+      $_db,
+      $_db.routineExercises,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_routineExerciseIdTable($_db));
     if (item == null) return manager;
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: [item]),
@@ -8769,6 +9119,29 @@ class $$SessionExercisesTableFilterComposer
           }) => $$ExercisesTableFilterComposer(
             $db: $db,
             $table: $db.exercises,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$RoutineExercisesTableFilterComposer get routineExerciseId {
+    final $$RoutineExercisesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.routineExerciseId,
+      referencedTable: $db.routineExercises,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$RoutineExercisesTableFilterComposer(
+            $db: $db,
+            $table: $db.routineExercises,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -8913,6 +9286,29 @@ class $$SessionExercisesTableOrderingComposer
     );
     return composer;
   }
+
+  $$RoutineExercisesTableOrderingComposer get routineExerciseId {
+    final $$RoutineExercisesTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.routineExerciseId,
+      referencedTable: $db.routineExercises,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$RoutineExercisesTableOrderingComposer(
+            $db: $db,
+            $table: $db.routineExercises,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$SessionExercisesTableAnnotationComposer
@@ -9011,6 +9407,29 @@ class $$SessionExercisesTableAnnotationComposer
     return composer;
   }
 
+  $$RoutineExercisesTableAnnotationComposer get routineExerciseId {
+    final $$RoutineExercisesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.routineExerciseId,
+      referencedTable: $db.routineExercises,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$RoutineExercisesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.routineExercises,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
   Expression<T> setLogsRefs<T extends Object>(
     Expression<T> Function($$SetLogsTableAnnotationComposer a) f,
   ) {
@@ -9053,6 +9472,7 @@ class $$SessionExercisesTableTableManager
           PrefetchHooks Function({
             bool sessionId,
             bool exerciseId,
+            bool routineExerciseId,
             bool setLogsRefs,
           })
         > {
@@ -9084,6 +9504,7 @@ class $$SessionExercisesTableTableManager
                 Value<String?> whyJson = const Value.absent(),
                 Value<int?> supersetGroup = const Value.absent(),
                 Value<String> metricType = const Value.absent(),
+                Value<int?> routineExerciseId = const Value.absent(),
               }) => SessionExercisesCompanion(
                 id: id,
                 sessionId: sessionId,
@@ -9098,6 +9519,7 @@ class $$SessionExercisesTableTableManager
                 whyJson: whyJson,
                 supersetGroup: supersetGroup,
                 metricType: metricType,
+                routineExerciseId: routineExerciseId,
               ),
           createCompanionCallback:
               ({
@@ -9114,6 +9536,7 @@ class $$SessionExercisesTableTableManager
                 Value<String?> whyJson = const Value.absent(),
                 Value<int?> supersetGroup = const Value.absent(),
                 Value<String> metricType = const Value.absent(),
+                Value<int?> routineExerciseId = const Value.absent(),
               }) => SessionExercisesCompanion.insert(
                 id: id,
                 sessionId: sessionId,
@@ -9128,6 +9551,7 @@ class $$SessionExercisesTableTableManager
                 whyJson: whyJson,
                 supersetGroup: supersetGroup,
                 metricType: metricType,
+                routineExerciseId: routineExerciseId,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -9140,7 +9564,12 @@ class $$SessionExercisesTableTableManager
               )
               .toList(),
           prefetchHooksCallback:
-              ({sessionId = false, exerciseId = false, setLogsRefs = false}) {
+              ({
+                sessionId = false,
+                exerciseId = false,
+                routineExerciseId = false,
+                setLogsRefs = false,
+              }) {
                 return PrefetchHooks(
                   db: db,
                   explicitlyWatchedTables: [if (setLogsRefs) db.setLogs],
@@ -9186,6 +9615,21 @@ class $$SessionExercisesTableTableManager
                                     referencedColumn:
                                         $$SessionExercisesTableReferences
                                             ._exerciseIdTable(db)
+                                            .id,
+                                  )
+                                  as T;
+                        }
+                        if (routineExerciseId) {
+                          state =
+                              state.withJoin(
+                                    currentTable: table,
+                                    currentColumn: table.routineExerciseId,
+                                    referencedTable:
+                                        $$SessionExercisesTableReferences
+                                            ._routineExerciseIdTable(db),
+                                    referencedColumn:
+                                        $$SessionExercisesTableReferences
+                                            ._routineExerciseIdTable(db)
                                             .id,
                                   )
                                   as T;
@@ -9238,6 +9682,7 @@ typedef $$SessionExercisesTableProcessedTableManager =
       PrefetchHooks Function({
         bool sessionId,
         bool exerciseId,
+        bool routineExerciseId,
         bool setLogsRefs,
       })
     >;

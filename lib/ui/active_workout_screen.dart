@@ -23,8 +23,10 @@ import 'widgets/bottom_insets.dart';
 import 'widgets/common.dart';
 import 'widgets/focus_controls.dart';
 import 'widgets/focus_sheets.dart';
+import 'widgets/exercise_animation.dart';
 import 'widgets/focus_workout_views.dart';
 import 'widgets/plate_breakdown.dart';
+import 'widgets/tactile.dart';
 
 class ActiveWorkoutScreen extends ConsumerStatefulWidget {
   const ActiveWorkoutScreen({super.key, required this.sessionId});
@@ -88,6 +90,23 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
 
   Timer? _restTimer;
   bool _restVisible = false;
+
+  /// True while the lifter has peeked at the logging screen during an
+  /// active rest (chevron on the rest view). The timer keeps running; the
+  /// dock shows a compact rest chip until it expires or is skipped.
+  bool _restMinimized = false;
+
+  /// Whether the audible end-of-rest cue already fired for this rest. The
+  /// cue starts at 1s remaining so the ~1s beep lands as the timer ends;
+  /// extending the rest past 1s re-arms it.
+  bool _restSoundPlayed = false;
+
+  /// When the current rest started and which routine exercise it belongs
+  /// to, for learning the adaptive rest suggestion. Observations below
+  /// 20s (immediate skips) and warm-up rests are not recorded.
+  DateTime? _restStartedAt;
+  int? _restRoutineExerciseId;
+  bool _restRecordable = true;
   bool _restDone = false;
   DateTime? _restEndsAt;
   int _restTotal = 0;
@@ -468,7 +487,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
       return true;
     } catch (error) {
       if (!mounted) return false;
-      _showMessage('Could not save this set: $error');
+      _showError('Could not save this set: $error');
       return false;
     }
   }
@@ -489,6 +508,14 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     final messenger = ScaffoldMessenger.maybeOf(context);
     messenger?.hideCurrentSnackBar();
     Haptics.tap();
+    messenger?.showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _showError(String message) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    Haptics.warning();
     messenger?.showSnackBar(SnackBar(content: Text(message)));
   }
 
@@ -645,7 +672,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
           );
     } catch (error) {
       if (!mounted) return;
-      _showMessage('Could not save this set: $error');
+      _showError('Could not save this set: $error');
       return;
     }
     if (!mounted) return;
@@ -700,7 +727,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
             );
       } catch (error) {
         if (!mounted) return;
-        _showMessage('Could not save the starting weight: $error');
+        _showError('Could not save the starting weight: $error');
         return;
       }
     }
@@ -797,7 +824,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
           );
     } catch (error) {
       if (!mounted) return;
-      _showMessage('Could not save the target: $error');
+      _showError('Could not save the target: $error');
       return;
     }
 
@@ -850,7 +877,10 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
         _adjustmentSetId = null;
       });
     }
-    if (mounted) _showMessage('Target updated.');
+    if (mounted) {
+      Haptics.success();
+      _showMessage('Target updated.');
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -885,7 +915,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
         : input.weight;
     if (weight == null) return;
     if (input.reps <= 0) {
-      _showMessage('Enter at least one rep before logging this set.');
+      _showError('Enter at least one rep before logging this set.');
       return;
     }
 
@@ -910,7 +940,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
           );
     } catch (error) {
       if (!mounted) return;
-      _showMessage('Could not log this set: $error');
+      _showError('Could not log this set: $error');
       return;
     }
     if (!mounted) return;
@@ -998,6 +1028,8 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
       view.exercise.name,
       set.setNumber,
       next?.id,
+      routineExerciseId: view.sessionExercise.routineExerciseId,
+      recordObservation: !set.isWarmup,
     );
   }
 
@@ -1022,7 +1054,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
           );
     } catch (error) {
       if (!mounted) return;
-      _showMessage('Could not update this set: $error');
+      _showError('Could not update this set: $error');
       return;
     }
     if (!mounted) return;
@@ -1036,6 +1068,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
         rightWeight: unilateral ? input.rightWeight : current.rightWeight,
       ),
     );
+    Haptics.success();
     _showMessage('Set updated.');
     final detail = _detail;
     final next = detail == null ? null : _firstIncomplete(detail);
@@ -1175,12 +1208,22 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     int seconds,
     String exerciseName,
     int setNumber,
-    int? nextSetId,
-  ) {
+    int? nextSetId, {
+    int? routineExerciseId,
+    bool recordObservation = true,
+  }) {
+    // Logging the next set early (while peeking) ends the previous rest
+    // implicitly: record how long it actually lasted first.
+    _recordRestObservationIfNeeded();
     _restTimer?.cancel();
     final endsAt = DateTime.now().add(Duration(seconds: seconds));
     setState(() {
       _restVisible = true;
+      _restMinimized = false;
+      _restSoundPlayed = false;
+      _restStartedAt = seconds > 0 ? DateTime.now() : null;
+      _restRoutineExerciseId = routineExerciseId;
+      _restRecordable = recordObservation;
       _restDone = false;
       _restEndsAt = endsAt;
       _restTotal = seconds;
@@ -1215,16 +1258,49 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
       timer.cancel();
       _restTimer = null;
       _restEndsAt = null;
+      final wasMinimized = _restMinimized;
       setState(() {
         _restRemaining = 0;
-        _restDone = true;
+        if (wasMinimized) {
+          // Already on the logging screen: just clear the peek state. The
+          // previewed next set stays selected; no advance needed.
+          _restMinimized = false;
+          _restDone = false;
+          _restTotal = 0;
+          _restExerciseName = '';
+        } else {
+          _restDone = true;
+        }
       });
+      // Fallback: normally the cue already fired at 1s remaining (below);
+      // if the timer jumped straight past the last second (e.g. the
+      // process was suspended), play it now instead.
+      if (!_restSoundPlayed) {
+        _restSoundPlayed = true;
+        _playRestDoneCue();
+      }
       Haptics.warning();
+      if (wasMinimized) _showMessage('Rest complete — start when ready.');
       return;
     }
     final remaining = (remainingMs / 1000).ceil();
     if (remaining != _restRemaining) {
       setState(() => _restRemaining = remaining);
+    }
+    // Start the ~1s beep at 1s remaining so it lands as the timer ends.
+    if (remaining == 1 && !_restSoundPlayed) {
+      _restSoundPlayed = true;
+      _playRestDoneCue();
+    }
+  }
+
+  /// Audible end-of-rest cue so the lifter knows without looking at the
+  /// screen (fires in the full rest view and while peeking). Follows the
+  /// same Rest notifications toggle as the locked-screen notification.
+  void _playRestDoneCue() {
+    final settings = ref.read(settingsProvider).value;
+    if (settings?.notificationsEnabled ?? true) {
+      unawaited(_notifications.playRestDoneSound());
     }
   }
 
@@ -1268,6 +1344,8 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
       _restEndsAt = adjusted;
       _restRemaining = remaining;
       _restTotal = _restTotal + (seconds > 0 ? seconds : 0);
+      // Extending past the last second re-arms the end-of-rest cue.
+      if (remaining > 1) _restSoundPlayed = false;
     });
     final settings = ref.read(settingsProvider).value;
     if (settings == null || settings.notificationsEnabled) {
@@ -1281,17 +1359,77 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     _endRest(advance: true);
   }
 
+  /// Chevron on the rest view: preview the logging screen for the next set
+  /// *without* ending the rest. The countdown keeps running and stays
+  /// visible as a chip in the bottom dock (see [_buildRestPeekChip]).
+  void _peekNextSetDuringRest() {
+    Haptics.light();
+    final nextId = _nextSetId;
+    setState(() {
+      _restVisible = false;
+      _restMinimized = true;
+    });
+    if (nextId != null) {
+      _selectSet(nextId);
+      return;
+    }
+    final detail = _detail;
+    final first = detail == null ? null : _firstIncomplete(detail);
+    if (first != null) _selectSet(first.id);
+  }
+
+  /// Back to the full rest view from the dock chip.
+  void _restoreRestView() {
+    Haptics.light();
+    setState(() {
+      _restVisible = true;
+      _restMinimized = false;
+    });
+  }
+
+  /// Skip from the dock chip: the next set is already on screen, so ending
+  /// the rest must not advance again.
+  void _skipRestWhilePeeking() {
+    Haptics.light();
+    _endRest(advance: false);
+  }
+
   void _handleRestNotificationAction(String actionId) {
-    if (!mounted || !_restVisible) return;
+    if (!mounted || (!_restVisible && !_restMinimized)) return;
     if (actionId == NotificationService.restActionStartNextSet) {
       _skipRest();
     } else if (actionId == NotificationService.restActionSnooze30) {
       if (_restDone) {
-        _startRest(30, _restExerciseName, _restSetNumber, _nextSetId);
+        _startRest(
+          30,
+          _restExerciseName,
+          _restSetNumber,
+          _nextSetId,
+          routineExerciseId: _restRoutineExerciseId,
+          recordObservation: _restRecordable,
+        );
       } else {
         _adjustRest(30);
       }
     }
+  }
+
+  /// Folds the just-ended rest into the learned suggestion (see
+  /// [GymRepository.recordRestObservation]). No-op unless a rest is being
+  /// tracked, was recordable, and actually lasted at least 20s.
+  void _recordRestObservationIfNeeded() {
+    final startedAt = _restStartedAt;
+    final routineExerciseId = _restRoutineExerciseId;
+    if (startedAt == null || routineExerciseId == null || !_restRecordable) {
+      return;
+    }
+    final actual = DateTime.now().difference(startedAt).inSeconds;
+    if (actual < 20) return;
+    unawaited(
+      ref
+          .read(repositoryProvider)
+          .recordRestObservation(routineExerciseId, actual),
+    );
   }
 
   void _endRest({required bool advance}) {
@@ -1301,9 +1439,13 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     _restEndsAt = null;
     unawaited(_notifications.cancelRestDone());
     if (!mounted) return;
+    _recordRestObservationIfNeeded();
     final next = _nextSetId;
     setState(() {
       _restVisible = false;
+      _restMinimized = false;
+      _restStartedAt = null;
+      _restRoutineExerciseId = null;
       _restDone = false;
       _restTotal = 0;
       _restRemaining = 0;
@@ -1330,7 +1472,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     final total = _totalSets;
     final done = _doneSets;
     if (done == 0) {
-      _showMessage(
+      _showError(
         'Log at least one set before finishing. Use Discard to cancel this '
         'workout.',
       );
@@ -1400,11 +1542,12 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     try {
       if (!await _persistAll()) {
         setState(() => _finishing = false);
-        _showMessage('Some sets could not be saved. Workout was not finished.');
+        _showError('Some sets could not be saved. Workout was not finished.');
         return;
       }
       await _captureSessionPrs();
       await ref.read(repositoryProvider).finishWorkout(widget.sessionId);
+      Haptics.success();
       ref.read(workoutVersionProvider.notifier).bump();
       await _notifications.cancelRestDone();
       if (!mounted) return;
@@ -1412,7 +1555,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _finishing = false);
-      _showMessage('Could not finish workout: $error');
+      _showError('Could not finish workout: $error');
     }
   }
 
@@ -1454,7 +1597,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _finishing = false);
-      _showMessage('Could not discard workout: $error');
+      _showError('Could not discard workout: $error');
     }
   }
 
@@ -1484,7 +1627,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     _leaveDialogOpen = false;
     if (confirmed != true || !mounted) return;
     if (!await _persistAll()) {
-      _showMessage('Some sets could not be saved. Please try leaving again.');
+      _showError('Some sets could not be saved. Please try leaving again.');
       return;
     }
     if (!mounted) return;
@@ -1543,18 +1686,20 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     } else if (view != null && set != null) {
       final working = view.sets.where((item) => !item.isWarmup).length;
       title = view.exercise.name;
-      subtitle =
-          'Set ${set.setNumber} of $working · '
-          '${detail?.routineName ?? 'Workout'}';
+      // Keep the subtitle to the set counter: the block pill beside it
+      // needs the width, and the routine name truncates badly on phones.
+      subtitle = 'Set ${set.setNumber} of $working';
     } else {
       title = detail?.routineName ?? 'Workout';
       subtitle = 'Workout';
     }
 
     return AppBar(
+      backgroundColor: scheme.surface,
+      shape: Border(bottom: BorderSide(color: scheme.outlineVariant, width: 1)),
       leading: IconButton(
         tooltip: rest
-            ? 'Back to set'
+            ? 'Preview next set'
             : _reviewMode
             ? 'Back to summary'
             : 'Leave workout',
@@ -1562,7 +1707,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
             ? null
             : () {
                 if (rest) {
-                  _skipRest();
+                  _peekNextSetDuringRest();
                 } else if (_reviewMode) {
                   setState(() => _reviewMode = false);
                 } else {
@@ -1799,13 +1944,13 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
     String? weightStepLabel;
     if (input.weight != null) {
       if (view.exercise.equipment == EquipmentType.bodyweight) {
-        weightStepLabel = '±2.5 kg';
+        weightStepLabel = 'STEP ±2.5 KG';
       } else {
         final next = _inventory
             .ladderFor(view.exercise.equipment)
             .nextLoad(input.weight!);
         if (next != null && next > input.weight!) {
-          weightStepLabel = '±${formatWeight(next - input.weight!)} kg';
+          weightStepLabel = 'STEP ±${formatWeight(next - input.weight!)} KG';
         }
       }
     }
@@ -1819,6 +1964,8 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
       _ => 'Reps',
     };
     final unilateral = _isUnilateral(view);
+    final hasExerciseNotes =
+        view.exercise.notes != null && view.exercise.notes!.trim().isNotEmpty;
     // Warm-up ramp sets carry setType 'warmup'; keep the chip selection
     // correct even for a warm-up set still flagged with the default type.
     final currentSetType =
@@ -1837,33 +1984,43 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
 
     Widget setTypeChip(String value, String label) {
       final selected = currentSetType == value;
+      final tokens = theme.extension<OverloadTokens>();
+      // Keycap chip (`.keycap`): mint-tinted when selected, like the
+      // concept's NORMAL/WARM-UP/FAILURE/DROP row.
       return Semantics(
         button: true,
         selected: selected,
         label: label,
+        excludeSemantics: true,
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: BorderRadius.circular(8),
             onTap: () => unawaited(_selectSetType(value)),
             child: Container(
+              // No alignment: shrink-wraps to the label so the chips sit in
+              // one compact horizontal row instead of stretching full-width.
               constraints: const BoxConstraints(minHeight: 44),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
               decoration: BoxDecoration(
                 color: selected
-                    ? scheme.primaryContainer
-                    : scheme.surfaceContainer,
-                borderRadius: BorderRadius.circular(999),
+                    ? tokens?.mintDim
+                    : (tokens?.keycap ?? scheme.surfaceContainer),
+                border: Border.all(
+                  color: selected
+                      ? scheme.secondary.withValues(alpha: 0.5)
+                      : (tokens?.keycapBorder ?? scheme.outlineVariant),
+                ),
+                borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                label,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: selected
-                      ? scheme.onPrimaryContainer
-                      : scheme.onSurface,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0,
+                label.toUpperCase(),
+                style: TextStyle(
+                  fontFamily: AppTheme.monoFontFamily,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.5,
+                  color: selected ? scheme.secondary : scheme.onSurface,
                 ),
               ),
             ),
@@ -1950,6 +2107,19 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
         ),
         const SizedBox(height: 10),
         padded(
+          ExerciseAnimation(
+            key: ValueKey('anim-${view.sessionExercise.id}-${set.id}'),
+            exercise: view.exercise,
+            // Compact in the logger: the effort and stepper pods must stay
+            // reachable above the fold. When the exercise carries its own
+            // notes (shown in the well below), the generic cue line is
+            // suppressed so instructions don't stack up twice.
+            height: 104,
+            showCue: !hasExerciseNotes,
+          ),
+        ),
+        const SizedBox(height: 10),
+        padded(
           FocusSetTable(
             equipment: view.exercise.equipment,
             sets: workingSets,
@@ -2015,6 +2185,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
             child: PlateBreakdown(
               exercise: view.exercise,
               weight: input.weight,
+              compact: true,
             ),
           ),
         ),
@@ -2023,10 +2194,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
           padded(
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(16),
-              ),
+              decoration: tactileWellDecoration(theme, radius: 8),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -2050,16 +2218,12 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
             ),
           ),
         ],
-        if (view.exercise.notes != null &&
-            view.exercise.notes!.trim().isNotEmpty) ...[
+        if (hasExerciseNotes) ...[
           const SizedBox(height: 10),
           padded(
             Container(
               padding: const EdgeInsets.all(13),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
-                borderRadius: BorderRadius.circular(16),
-              ),
+              decoration: tactileWellDecoration(theme, radius: 8),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -2190,14 +2354,11 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _finishing ? null : _skipRest,
-                style: _primaryButtonStyle(),
-                icon: const Icon(PhosphorIconsFill.play, size: 22),
-                label: Text(label),
-              ),
+            EngageButton(
+              label: label,
+              icon: PhosphorIconsFill.play,
+              busy: _finishing,
+              onPressed: _finishing ? null : _skipRest,
             ),
             if (_restDone) ...[
               const SizedBox(height: 7),
@@ -2219,20 +2380,11 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _finishing ? null : _confirmFinish,
-                style: _primaryButtonStyle(),
-                icon: _finishing
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(PhosphorIconsRegular.check, size: 22),
-                label: Text(_finishing ? 'Finishing…' : 'Finish workout'),
-              ),
+            EngageButton(
+              label: _finishing ? 'Finishing…' : 'Finish workout',
+              icon: PhosphorIconsRegular.check,
+              busy: _finishing,
+              onPressed: _finishing ? null : _confirmFinish,
             ),
             const SizedBox(height: 7),
             Text(
@@ -2291,27 +2443,15 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: _finishing ? null : () => unawaited(_logCurrentSet()),
-              style: _primaryButtonStyle(),
-              icon: _finishing
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Icon(
-                      isEditing
-                          ? PhosphorIconsRegular.floppyDisk
-                          : needsWeight
-                          ? PhosphorIconsRegular.slidersHorizontal
-                          : PhosphorIconsRegular.check,
-                      size: 22,
-                    ),
-              label: Text(label),
-            ),
+          EngageButton(
+            label: label,
+            icon: isEditing
+                ? PhosphorIconsRegular.floppyDisk
+                : needsWeight
+                ? PhosphorIconsRegular.slidersHorizontal
+                : PhosphorIconsRegular.check,
+            busy: _finishing,
+            onPressed: _finishing ? null : () => unawaited(_logCurrentSet()),
           ),
           if (hint != null) ...[
             const SizedBox(height: 7),
@@ -2331,25 +2471,133 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
   }
 
   Widget _bottomShell(ThemeData theme, {required Widget child}) {
+    // Workout dock (`.workout-dock`): panel surface, hairline top border.
+    // While peeking at the logging screen during a rest, a compact rest
+    // chip sits above the dock button so the countdown never disappears.
+    final showRestChip = _restMinimized && _restEndsAt != null;
     return SafeArea(
       top: false,
       minimum: EdgeInsets.only(bottom: bottomControlInset(context)),
       child: Container(
-        decoration: BoxDecoration(color: theme.colorScheme.surface),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surface,
+          border: Border(
+            top: BorderSide(color: theme.colorScheme.outlineVariant, width: 1),
+          ),
+        ),
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-        child: child,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (showRestChip) ...[
+              _buildRestPeekChip(theme),
+              const SizedBox(height: 10),
+            ],
+            child,
+          ],
+        ),
       ),
     );
   }
 
-  ButtonStyle _primaryButtonStyle() {
-    return FilledButton.styleFrom(
-      minimumSize: const Size.fromHeight(52),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      textStyle: const TextStyle(
-        fontFamily: AppTheme.fontFamily,
-        fontSize: 15,
-        fontWeight: FontWeight.w800,
+  /// Compact rest readout shown in the dock while the lifter is previewing
+  /// the next set during an active rest. Tapping it returns to the full
+  /// rest view; +30S extends and Skip ends the rest in place.
+  Widget _buildRestPeekChip(ThemeData theme) {
+    final scheme = theme.colorScheme;
+    final tokens = theme.extension<OverloadTokens>();
+    final ratio = _restTotal <= 0
+        ? 0.0
+        : (_restRemaining / _restTotal).clamp(0.0, 1.0);
+    return Tooltip(
+      message: 'Show rest timer',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: _restoreRestView,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 9, 10, 10),
+            decoration: BoxDecoration(
+              color: tokens?.well ?? scheme.surfaceContainerLowest,
+              border: Border.all(
+                color: scheme.primary.withValues(alpha: 0.65),
+                width: 1,
+              ),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    LedDot(color: scheme.primary, size: 8),
+                    const SizedBox(width: 8),
+                    Text(
+                      'REST ${formatClock(Duration(seconds: _restRemaining))}',
+                      style: TextStyle(
+                        fontFamily: AppTheme.monoFontFamily,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.4,
+                        color: scheme.primary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '$_restExerciseName · set $_restSetNumber done',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    KeycapButton(
+                      label: '+30S',
+                      semanticLabel: 'Add 30 seconds to rest',
+                      onPressed: () => _adjustRest(30),
+                    ),
+                    const SizedBox(width: 6),
+                    KeycapButton(
+                      label: 'Skip',
+                      variant: KeycapVariant.orange,
+                      semanticLabel: 'Skip rest',
+                      onPressed: _skipRestWhilePeeking,
+                    ),
+                    const SizedBox(width: 8),
+                    // Return-to-rest affordance (the whole chip is tappable;
+                    // the caret says so). No caret-up glyph is vendored, so
+                    // rotate caret-down.
+                    Transform.rotate(
+                      angle: math.pi,
+                      child: Icon(
+                        PhosphorIconsRegular.caretDown,
+                        size: 16,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(2),
+                  child: LinearProgressIndicator(
+                    value: ratio,
+                    minHeight: 3,
+                    backgroundColor: scheme.surfaceContainerHighest,
+                    color: scheme.primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -2496,10 +2744,10 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
           .read(repositoryProvider)
           .replaceSessionExercise(sessionExerciseId, picked);
     } on StateError catch (error) {
-      if (mounted) _showMessage(error.message);
+      if (mounted) _showError(error.message);
       return;
     } catch (error) {
-      if (mounted) _showMessage('Could not replace exercise: $error');
+      if (mounted) _showError('Could not replace exercise: $error');
       return;
     }
     await _load(showSpinner: false);
@@ -2566,7 +2814,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
                             .addWarmupRamp(sessionExerciseId);
                       } catch (error) {
                         if (!mounted) return;
-                        _showMessage('Could not add warm-up sets: $error');
+                        _showError('Could not add warm-up sets: $error');
                         return;
                       }
                       await _load(showSpinner: false);
@@ -2580,20 +2828,16 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> {
                   const SizedBox(height: 10),
                 ],
                 const SizedBox(height: 4),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: () {
-                      Navigator.pop(sheetContext);
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (!mounted) return;
-                        unawaited(_confirmFinish());
-                      });
-                    },
-                    style: _primaryButtonStyle(),
-                    icon: const Icon(PhosphorIconsRegular.check, size: 22),
-                    label: const Text('Finish workout'),
-                  ),
+                EngageButton(
+                  label: 'Finish workout',
+                  icon: PhosphorIconsRegular.check,
+                  onPressed: () {
+                    Navigator.pop(sheetContext);
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (!mounted) return;
+                      unawaited(_confirmFinish());
+                    });
+                  },
                 ),
               ],
             ),
@@ -3305,19 +3549,17 @@ class _ExerciseStripState extends State<_ExerciseStrip> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final tokens = theme.extension<OverloadTokens>();
+    final chassis = theme.scaffoldBackgroundColor;
+    // Patch rail (`.patch-rail`): well patches, orange edge when active.
     return SizedBox(
-      height: 52,
+      height: 56,
       child: ShaderMask(
         shaderCallback: (Rect bounds) {
           return LinearGradient(
             begin: Alignment.centerLeft,
             end: Alignment.centerRight,
-            colors: [
-              Colors.transparent,
-              scheme.surface,
-              scheme.surface,
-              Colors.transparent,
-            ],
+            colors: [Colors.transparent, chassis, chassis, Colors.transparent],
             stops: [0.0, 0.06, 0.94, 1.0],
           ).createShader(bounds);
         },
@@ -3326,7 +3568,7 @@ class _ExerciseStripState extends State<_ExerciseStrip> {
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           itemCount: widget.exercises.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 7),
+          separatorBuilder: (_, _) => const SizedBox(width: 6),
           itemBuilder: (context, index) {
             final exercise = widget.exercises[index];
             final current =
@@ -3336,30 +3578,29 @@ class _ExerciseStripState extends State<_ExerciseStrip> {
                 .toList();
             final done = working.where((set) => set.completed).length;
             final allDone = working.isNotEmpty && done == working.length;
+            final numColor = current ? scheme.primary : scheme.onSurfaceVariant;
             return Semantics(
               key: _keys[index],
               button: true,
               selected: current,
               label:
                   '${exercise.exercise.name}, $done of ${working.length} sets',
+              excludeSemantics: true,
               child: InkWell(
                 onTap: () => widget.onSelect(exercise),
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(8),
                 child: Container(
-                  width: 122,
-                  padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+                  width: 136,
+                  padding: const EdgeInsets.fromLTRB(10, 7, 10, 7),
                   decoration: BoxDecoration(
                     color: current
-                        ? scheme.primaryContainer
-                        : muscleGroupTint(
-                            scheme,
-                            exercise.exercise.muscleGroup,
-                          ),
+                        ? tokens?.orangeDim
+                        : (tokens?.well ?? scheme.surfaceContainerLowest),
                     border: Border.all(
                       color: current ? scheme.primary : scheme.outlineVariant,
-                      width: current ? 1.5 : 1,
+                      width: 1,
                     ),
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(8),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -3367,39 +3608,27 @@ class _ExerciseStripState extends State<_ExerciseStrip> {
                     children: [
                       Row(
                         children: [
-                          Icon(
-                            equipmentIcon(exercise.exercise.equipment),
-                            size: 14,
-                            color: current
-                                ? scheme.onPrimaryContainer
-                                : scheme.onSurfaceVariant,
+                          Text(
+                            (index + 1).toString().padLeft(2, '0'),
+                            style: TextStyle(
+                              fontFamily: AppTheme.monoFontFamily,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: numColor,
+                            ),
                           ),
                           const Spacer(),
                           if (allDone) ...[
-                            Container(
-                              width: 14,
-                              height: 14,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: scheme.primary,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                PhosphorIconsBold.check,
-                                size: 9,
-                                color: scheme.onPrimary,
-                              ),
-                            ),
+                            LedDot(color: scheme.secondary, size: 7),
                             const SizedBox(width: 4),
                           ],
                           Text(
                             '$done/${working.length}',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: current
-                                  ? scheme.onPrimaryContainer
-                                  : scheme.onSurfaceVariant,
+                            style: TextStyle(
+                              fontFamily: AppTheme.monoFontFamily,
+                              fontSize: 10,
                               fontWeight: FontWeight.w700,
-                              letterSpacing: 0,
+                              color: numColor,
                               fontFeatures: const [
                                 FontFeature.tabularFigures(),
                               ],
@@ -3414,12 +3643,11 @@ class _ExerciseStripState extends State<_ExerciseStrip> {
                               exercise.exercise.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: current
-                                    ? scheme.onPrimaryContainer
-                                    : scheme.onSurface,
+                              style: TextStyle(
+                                fontFamily: AppTheme.fontFamily,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w700,
-                                letterSpacing: 0,
+                                color: scheme.onSurface,
                                 height: 1.2,
                               ),
                             ),

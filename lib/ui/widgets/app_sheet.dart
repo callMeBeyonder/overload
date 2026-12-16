@@ -21,7 +21,19 @@ extension AppSheetRouteX on Widget {
         final theme = Theme.of(context);
         final tokens =
             theme.extension<OverloadTokens>() ?? OverloadTokens.light;
-        return Material(color: tokens.surfaceElevated, child: child);
+        // Tactile sheet: elevated plate with the concept's 2px orange top edge.
+        return Material(
+          color: Colors.transparent,
+          child: Container(
+            decoration: BoxDecoration(
+              color: tokens.surfaceElevated,
+              border: Border(
+                top: BorderSide(color: theme.colorScheme.primary, width: 2),
+              ),
+            ),
+            child: child,
+          ),
+        );
       },
     );
     if (defaultTargetPlatform == TargetPlatform.iOS) {

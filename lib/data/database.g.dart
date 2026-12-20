@@ -152,6 +152,17 @@ class $ExercisesTable extends Exercises
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _motionOverrideMeta = const VerificationMeta(
+    'motionOverride',
+  );
+  @override
+  late final GeneratedColumn<String> motionOverride = GeneratedColumn<String>(
+    'motion_override',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _archivedMeta = const VerificationMeta(
     'archived',
   );
@@ -182,6 +193,7 @@ class $ExercisesTable extends Exercises
     metricType,
     progressionResetAt,
     notes,
+    motionOverride,
     archived,
   ];
   @override
@@ -293,6 +305,15 @@ class $ExercisesTable extends Exercises
         notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
       );
     }
+    if (data.containsKey('motion_override')) {
+      context.handle(
+        _motionOverrideMeta,
+        motionOverride.isAcceptableOrUnknown(
+          data['motion_override']!,
+          _motionOverrideMeta,
+        ),
+      );
+    }
     if (data.containsKey('archived')) {
       context.handle(
         _archivedMeta,
@@ -360,6 +381,10 @@ class $ExercisesTable extends Exercises
         DriftSqlType.string,
         data['${effectivePrefix}notes'],
       ),
+      motionOverride: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}motion_override'],
+      ),
       archived: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}archived'],
@@ -387,6 +412,10 @@ class ExerciseRow extends DataClass implements Insertable<ExerciseRow> {
   final String metricType;
   final DateTime? progressionResetAt;
   final String? notes;
+
+  /// Explicit animation template (an `ExerciseMotionKind` name), or null to
+  /// infer the motion from the name and muscle group.
+  final String? motionOverride;
   final bool archived;
   const ExerciseRow({
     required this.id,
@@ -402,6 +431,7 @@ class ExerciseRow extends DataClass implements Insertable<ExerciseRow> {
     required this.metricType,
     this.progressionResetAt,
     this.notes,
+    this.motionOverride,
     required this.archived,
   });
   @override
@@ -427,6 +457,9 @@ class ExerciseRow extends DataClass implements Insertable<ExerciseRow> {
     }
     if (!nullToAbsent || notes != null) {
       map['notes'] = Variable<String>(notes);
+    }
+    if (!nullToAbsent || motionOverride != null) {
+      map['motion_override'] = Variable<String>(motionOverride);
     }
     map['archived'] = Variable<bool>(archived);
     return map;
@@ -455,6 +488,9 @@ class ExerciseRow extends DataClass implements Insertable<ExerciseRow> {
       notes: notes == null && nullToAbsent
           ? const Value.absent()
           : Value(notes),
+      motionOverride: motionOverride == null && nullToAbsent
+          ? const Value.absent()
+          : Value(motionOverride),
       archived: Value(archived),
     );
   }
@@ -480,6 +516,7 @@ class ExerciseRow extends DataClass implements Insertable<ExerciseRow> {
         json['progressionResetAt'],
       ),
       notes: serializer.fromJson<String?>(json['notes']),
+      motionOverride: serializer.fromJson<String?>(json['motionOverride']),
       archived: serializer.fromJson<bool>(json['archived']),
     );
   }
@@ -500,6 +537,7 @@ class ExerciseRow extends DataClass implements Insertable<ExerciseRow> {
       'metricType': serializer.toJson<String>(metricType),
       'progressionResetAt': serializer.toJson<DateTime?>(progressionResetAt),
       'notes': serializer.toJson<String?>(notes),
+      'motionOverride': serializer.toJson<String?>(motionOverride),
       'archived': serializer.toJson<bool>(archived),
     };
   }
@@ -518,6 +556,7 @@ class ExerciseRow extends DataClass implements Insertable<ExerciseRow> {
     String? metricType,
     Value<DateTime?> progressionResetAt = const Value.absent(),
     Value<String?> notes = const Value.absent(),
+    Value<String?> motionOverride = const Value.absent(),
     bool? archived,
   }) => ExerciseRow(
     id: id ?? this.id,
@@ -537,6 +576,9 @@ class ExerciseRow extends DataClass implements Insertable<ExerciseRow> {
         ? progressionResetAt.value
         : this.progressionResetAt,
     notes: notes.present ? notes.value : this.notes,
+    motionOverride: motionOverride.present
+        ? motionOverride.value
+        : this.motionOverride,
     archived: archived ?? this.archived,
   );
   ExerciseRow copyWithCompanion(ExercisesCompanion data) {
@@ -568,6 +610,9 @@ class ExerciseRow extends DataClass implements Insertable<ExerciseRow> {
           ? data.progressionResetAt.value
           : this.progressionResetAt,
       notes: data.notes.present ? data.notes.value : this.notes,
+      motionOverride: data.motionOverride.present
+          ? data.motionOverride.value
+          : this.motionOverride,
       archived: data.archived.present ? data.archived.value : this.archived,
     );
   }
@@ -588,6 +633,7 @@ class ExerciseRow extends DataClass implements Insertable<ExerciseRow> {
           ..write('metricType: $metricType, ')
           ..write('progressionResetAt: $progressionResetAt, ')
           ..write('notes: $notes, ')
+          ..write('motionOverride: $motionOverride, ')
           ..write('archived: $archived')
           ..write(')'))
         .toString();
@@ -608,6 +654,7 @@ class ExerciseRow extends DataClass implements Insertable<ExerciseRow> {
     metricType,
     progressionResetAt,
     notes,
+    motionOverride,
     archived,
   );
   @override
@@ -627,6 +674,7 @@ class ExerciseRow extends DataClass implements Insertable<ExerciseRow> {
           other.metricType == this.metricType &&
           other.progressionResetAt == this.progressionResetAt &&
           other.notes == this.notes &&
+          other.motionOverride == this.motionOverride &&
           other.archived == this.archived);
 }
 
@@ -644,6 +692,7 @@ class ExercisesCompanion extends UpdateCompanion<ExerciseRow> {
   final Value<String> metricType;
   final Value<DateTime?> progressionResetAt;
   final Value<String?> notes;
+  final Value<String?> motionOverride;
   final Value<bool> archived;
   const ExercisesCompanion({
     this.id = const Value.absent(),
@@ -659,6 +708,7 @@ class ExercisesCompanion extends UpdateCompanion<ExerciseRow> {
     this.metricType = const Value.absent(),
     this.progressionResetAt = const Value.absent(),
     this.notes = const Value.absent(),
+    this.motionOverride = const Value.absent(),
     this.archived = const Value.absent(),
   });
   ExercisesCompanion.insert({
@@ -675,6 +725,7 @@ class ExercisesCompanion extends UpdateCompanion<ExerciseRow> {
     this.metricType = const Value.absent(),
     this.progressionResetAt = const Value.absent(),
     this.notes = const Value.absent(),
+    this.motionOverride = const Value.absent(),
     this.archived = const Value.absent(),
   }) : name = Value(name),
        equipment = Value(equipment);
@@ -692,6 +743,7 @@ class ExercisesCompanion extends UpdateCompanion<ExerciseRow> {
     Expression<String>? metricType,
     Expression<DateTime>? progressionResetAt,
     Expression<String>? notes,
+    Expression<String>? motionOverride,
     Expression<bool>? archived,
   }) {
     return RawValuesInsertable({
@@ -709,6 +761,7 @@ class ExercisesCompanion extends UpdateCompanion<ExerciseRow> {
       if (progressionResetAt != null)
         'progression_reset_at': progressionResetAt,
       if (notes != null) 'notes': notes,
+      if (motionOverride != null) 'motion_override': motionOverride,
       if (archived != null) 'archived': archived,
     });
   }
@@ -727,6 +780,7 @@ class ExercisesCompanion extends UpdateCompanion<ExerciseRow> {
     Value<String>? metricType,
     Value<DateTime?>? progressionResetAt,
     Value<String?>? notes,
+    Value<String?>? motionOverride,
     Value<bool>? archived,
   }) {
     return ExercisesCompanion(
@@ -743,6 +797,7 @@ class ExercisesCompanion extends UpdateCompanion<ExerciseRow> {
       metricType: metricType ?? this.metricType,
       progressionResetAt: progressionResetAt ?? this.progressionResetAt,
       notes: notes ?? this.notes,
+      motionOverride: motionOverride ?? this.motionOverride,
       archived: archived ?? this.archived,
     );
   }
@@ -791,6 +846,9 @@ class ExercisesCompanion extends UpdateCompanion<ExerciseRow> {
     if (notes.present) {
       map['notes'] = Variable<String>(notes.value);
     }
+    if (motionOverride.present) {
+      map['motion_override'] = Variable<String>(motionOverride.value);
+    }
     if (archived.present) {
       map['archived'] = Variable<bool>(archived.value);
     }
@@ -813,6 +871,7 @@ class ExercisesCompanion extends UpdateCompanion<ExerciseRow> {
           ..write('metricType: $metricType, ')
           ..write('progressionResetAt: $progressionResetAt, ')
           ..write('notes: $notes, ')
+          ..write('motionOverride: $motionOverride, ')
           ..write('archived: $archived')
           ..write(')'))
         .toString();
@@ -868,6 +927,17 @@ class $RoutinesTable extends Routines
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _templateKeyMeta = const VerificationMeta(
+    'templateKey',
+  );
+  @override
+  late final GeneratedColumn<String> templateKey = GeneratedColumn<String>(
+    'template_key',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _inRotationMeta = const VerificationMeta(
     'inRotation',
   );
@@ -889,6 +959,7 @@ class $RoutinesTable extends Routines
     name,
     position,
     folder,
+    templateKey,
     inRotation,
   ];
   @override
@@ -926,6 +997,15 @@ class $RoutinesTable extends Routines
         folder.isAcceptableOrUnknown(data['folder']!, _folderMeta),
       );
     }
+    if (data.containsKey('template_key')) {
+      context.handle(
+        _templateKeyMeta,
+        templateKey.isAcceptableOrUnknown(
+          data['template_key']!,
+          _templateKeyMeta,
+        ),
+      );
+    }
     if (data.containsKey('in_rotation')) {
       context.handle(
         _inRotationMeta,
@@ -957,6 +1037,10 @@ class $RoutinesTable extends Routines
         DriftSqlType.string,
         data['${effectivePrefix}folder'],
       ),
+      templateKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}template_key'],
+      ),
       inRotation: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}in_rotation'],
@@ -976,6 +1060,11 @@ class RoutineRow extends DataClass implements Insertable<RoutineRow> {
   final int position;
   final String? folder;
 
+  /// Stable provenance for shipped templates (null for user-created routines).
+  /// Lets reset/upgrade target built-ins even if they were renamed, and leave
+  /// user routines with a colliding display name untouched.
+  final String? templateKey;
+
   /// Whether Today’s automatic rotation may pick this routine next.
   /// Excluded routines stay fully usable manually (play button, picker,
   /// editor) — rotation just skips them.
@@ -985,6 +1074,7 @@ class RoutineRow extends DataClass implements Insertable<RoutineRow> {
     required this.name,
     required this.position,
     this.folder,
+    this.templateKey,
     required this.inRotation,
   });
   @override
@@ -995,6 +1085,9 @@ class RoutineRow extends DataClass implements Insertable<RoutineRow> {
     map['position'] = Variable<int>(position);
     if (!nullToAbsent || folder != null) {
       map['folder'] = Variable<String>(folder);
+    }
+    if (!nullToAbsent || templateKey != null) {
+      map['template_key'] = Variable<String>(templateKey);
     }
     map['in_rotation'] = Variable<bool>(inRotation);
     return map;
@@ -1008,6 +1101,9 @@ class RoutineRow extends DataClass implements Insertable<RoutineRow> {
       folder: folder == null && nullToAbsent
           ? const Value.absent()
           : Value(folder),
+      templateKey: templateKey == null && nullToAbsent
+          ? const Value.absent()
+          : Value(templateKey),
       inRotation: Value(inRotation),
     );
   }
@@ -1022,6 +1118,7 @@ class RoutineRow extends DataClass implements Insertable<RoutineRow> {
       name: serializer.fromJson<String>(json['name']),
       position: serializer.fromJson<int>(json['position']),
       folder: serializer.fromJson<String?>(json['folder']),
+      templateKey: serializer.fromJson<String?>(json['templateKey']),
       inRotation: serializer.fromJson<bool>(json['inRotation']),
     );
   }
@@ -1033,6 +1130,7 @@ class RoutineRow extends DataClass implements Insertable<RoutineRow> {
       'name': serializer.toJson<String>(name),
       'position': serializer.toJson<int>(position),
       'folder': serializer.toJson<String?>(folder),
+      'templateKey': serializer.toJson<String?>(templateKey),
       'inRotation': serializer.toJson<bool>(inRotation),
     };
   }
@@ -1042,12 +1140,14 @@ class RoutineRow extends DataClass implements Insertable<RoutineRow> {
     String? name,
     int? position,
     Value<String?> folder = const Value.absent(),
+    Value<String?> templateKey = const Value.absent(),
     bool? inRotation,
   }) => RoutineRow(
     id: id ?? this.id,
     name: name ?? this.name,
     position: position ?? this.position,
     folder: folder.present ? folder.value : this.folder,
+    templateKey: templateKey.present ? templateKey.value : this.templateKey,
     inRotation: inRotation ?? this.inRotation,
   );
   RoutineRow copyWithCompanion(RoutinesCompanion data) {
@@ -1056,6 +1156,9 @@ class RoutineRow extends DataClass implements Insertable<RoutineRow> {
       name: data.name.present ? data.name.value : this.name,
       position: data.position.present ? data.position.value : this.position,
       folder: data.folder.present ? data.folder.value : this.folder,
+      templateKey: data.templateKey.present
+          ? data.templateKey.value
+          : this.templateKey,
       inRotation: data.inRotation.present
           ? data.inRotation.value
           : this.inRotation,
@@ -1069,13 +1172,15 @@ class RoutineRow extends DataClass implements Insertable<RoutineRow> {
           ..write('name: $name, ')
           ..write('position: $position, ')
           ..write('folder: $folder, ')
+          ..write('templateKey: $templateKey, ')
           ..write('inRotation: $inRotation')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, position, folder, inRotation);
+  int get hashCode =>
+      Object.hash(id, name, position, folder, templateKey, inRotation);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1084,6 +1189,7 @@ class RoutineRow extends DataClass implements Insertable<RoutineRow> {
           other.name == this.name &&
           other.position == this.position &&
           other.folder == this.folder &&
+          other.templateKey == this.templateKey &&
           other.inRotation == this.inRotation);
 }
 
@@ -1092,12 +1198,14 @@ class RoutinesCompanion extends UpdateCompanion<RoutineRow> {
   final Value<String> name;
   final Value<int> position;
   final Value<String?> folder;
+  final Value<String?> templateKey;
   final Value<bool> inRotation;
   const RoutinesCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.position = const Value.absent(),
     this.folder = const Value.absent(),
+    this.templateKey = const Value.absent(),
     this.inRotation = const Value.absent(),
   });
   RoutinesCompanion.insert({
@@ -1105,6 +1213,7 @@ class RoutinesCompanion extends UpdateCompanion<RoutineRow> {
     required String name,
     this.position = const Value.absent(),
     this.folder = const Value.absent(),
+    this.templateKey = const Value.absent(),
     this.inRotation = const Value.absent(),
   }) : name = Value(name);
   static Insertable<RoutineRow> custom({
@@ -1112,6 +1221,7 @@ class RoutinesCompanion extends UpdateCompanion<RoutineRow> {
     Expression<String>? name,
     Expression<int>? position,
     Expression<String>? folder,
+    Expression<String>? templateKey,
     Expression<bool>? inRotation,
   }) {
     return RawValuesInsertable({
@@ -1119,6 +1229,7 @@ class RoutinesCompanion extends UpdateCompanion<RoutineRow> {
       if (name != null) 'name': name,
       if (position != null) 'position': position,
       if (folder != null) 'folder': folder,
+      if (templateKey != null) 'template_key': templateKey,
       if (inRotation != null) 'in_rotation': inRotation,
     });
   }
@@ -1128,6 +1239,7 @@ class RoutinesCompanion extends UpdateCompanion<RoutineRow> {
     Value<String>? name,
     Value<int>? position,
     Value<String?>? folder,
+    Value<String?>? templateKey,
     Value<bool>? inRotation,
   }) {
     return RoutinesCompanion(
@@ -1135,6 +1247,7 @@ class RoutinesCompanion extends UpdateCompanion<RoutineRow> {
       name: name ?? this.name,
       position: position ?? this.position,
       folder: folder ?? this.folder,
+      templateKey: templateKey ?? this.templateKey,
       inRotation: inRotation ?? this.inRotation,
     );
   }
@@ -1154,6 +1267,9 @@ class RoutinesCompanion extends UpdateCompanion<RoutineRow> {
     if (folder.present) {
       map['folder'] = Variable<String>(folder.value);
     }
+    if (templateKey.present) {
+      map['template_key'] = Variable<String>(templateKey.value);
+    }
     if (inRotation.present) {
       map['in_rotation'] = Variable<bool>(inRotation.value);
     }
@@ -1167,6 +1283,7 @@ class RoutinesCompanion extends UpdateCompanion<RoutineRow> {
           ..write('name: $name, ')
           ..write('position: $position, ')
           ..write('folder: $folder, ')
+          ..write('templateKey: $templateKey, ')
           ..write('inRotation: $inRotation')
           ..write(')'))
         .toString();
@@ -2442,6 +2559,17 @@ class $WorkoutSessionsTable extends WorkoutSessions
       'REFERENCES routines (id)',
     ),
   );
+  static const VerificationMeta _routineNameMeta = const VerificationMeta(
+    'routineName',
+  );
+  @override
+  late final GeneratedColumn<String> routineName = GeneratedColumn<String>(
+    'routine_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _blockIdMeta = const VerificationMeta(
     'blockId',
   );
@@ -2502,6 +2630,7 @@ class $WorkoutSessionsTable extends WorkoutSessions
   List<GeneratedColumn> get $columns => [
     id,
     routineId,
+    routineName,
     blockId,
     blockWeek,
     startedAt,
@@ -2527,6 +2656,15 @@ class $WorkoutSessionsTable extends WorkoutSessions
       context.handle(
         _routineIdMeta,
         routineId.isAcceptableOrUnknown(data['routine_id']!, _routineIdMeta),
+      );
+    }
+    if (data.containsKey('routine_name')) {
+      context.handle(
+        _routineNameMeta,
+        routineName.isAcceptableOrUnknown(
+          data['routine_name']!,
+          _routineNameMeta,
+        ),
       );
     }
     if (data.containsKey('block_id')) {
@@ -2581,6 +2719,10 @@ class $WorkoutSessionsTable extends WorkoutSessions
         DriftSqlType.int,
         data['${effectivePrefix}routine_id'],
       ),
+      routineName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}routine_name'],
+      ),
       blockId: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}block_id'],
@@ -2614,6 +2756,9 @@ class WorkoutSessionRow extends DataClass
     implements Insertable<WorkoutSessionRow> {
   final int id;
   final int? routineId;
+
+  /// Routine name snapshot so deleting a routine keeps the name in history.
+  final String? routineName;
   final int? blockId;
   final int? blockWeek;
   final DateTime startedAt;
@@ -2622,6 +2767,7 @@ class WorkoutSessionRow extends DataClass
   const WorkoutSessionRow({
     required this.id,
     this.routineId,
+    this.routineName,
     this.blockId,
     this.blockWeek,
     required this.startedAt,
@@ -2634,6 +2780,9 @@ class WorkoutSessionRow extends DataClass
     map['id'] = Variable<int>(id);
     if (!nullToAbsent || routineId != null) {
       map['routine_id'] = Variable<int>(routineId);
+    }
+    if (!nullToAbsent || routineName != null) {
+      map['routine_name'] = Variable<String>(routineName);
     }
     if (!nullToAbsent || blockId != null) {
       map['block_id'] = Variable<int>(blockId);
@@ -2657,6 +2806,9 @@ class WorkoutSessionRow extends DataClass
       routineId: routineId == null && nullToAbsent
           ? const Value.absent()
           : Value(routineId),
+      routineName: routineName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(routineName),
       blockId: blockId == null && nullToAbsent
           ? const Value.absent()
           : Value(blockId),
@@ -2681,6 +2833,7 @@ class WorkoutSessionRow extends DataClass
     return WorkoutSessionRow(
       id: serializer.fromJson<int>(json['id']),
       routineId: serializer.fromJson<int?>(json['routineId']),
+      routineName: serializer.fromJson<String?>(json['routineName']),
       blockId: serializer.fromJson<int?>(json['blockId']),
       blockWeek: serializer.fromJson<int?>(json['blockWeek']),
       startedAt: serializer.fromJson<DateTime>(json['startedAt']),
@@ -2694,6 +2847,7 @@ class WorkoutSessionRow extends DataClass
     return <String, dynamic>{
       'id': serializer.toJson<int>(id),
       'routineId': serializer.toJson<int?>(routineId),
+      'routineName': serializer.toJson<String?>(routineName),
       'blockId': serializer.toJson<int?>(blockId),
       'blockWeek': serializer.toJson<int?>(blockWeek),
       'startedAt': serializer.toJson<DateTime>(startedAt),
@@ -2705,6 +2859,7 @@ class WorkoutSessionRow extends DataClass
   WorkoutSessionRow copyWith({
     int? id,
     Value<int?> routineId = const Value.absent(),
+    Value<String?> routineName = const Value.absent(),
     Value<int?> blockId = const Value.absent(),
     Value<int?> blockWeek = const Value.absent(),
     DateTime? startedAt,
@@ -2713,6 +2868,7 @@ class WorkoutSessionRow extends DataClass
   }) => WorkoutSessionRow(
     id: id ?? this.id,
     routineId: routineId.present ? routineId.value : this.routineId,
+    routineName: routineName.present ? routineName.value : this.routineName,
     blockId: blockId.present ? blockId.value : this.blockId,
     blockWeek: blockWeek.present ? blockWeek.value : this.blockWeek,
     startedAt: startedAt ?? this.startedAt,
@@ -2723,6 +2879,9 @@ class WorkoutSessionRow extends DataClass
     return WorkoutSessionRow(
       id: data.id.present ? data.id.value : this.id,
       routineId: data.routineId.present ? data.routineId.value : this.routineId,
+      routineName: data.routineName.present
+          ? data.routineName.value
+          : this.routineName,
       blockId: data.blockId.present ? data.blockId.value : this.blockId,
       blockWeek: data.blockWeek.present ? data.blockWeek.value : this.blockWeek,
       startedAt: data.startedAt.present ? data.startedAt.value : this.startedAt,
@@ -2738,6 +2897,7 @@ class WorkoutSessionRow extends DataClass
     return (StringBuffer('WorkoutSessionRow(')
           ..write('id: $id, ')
           ..write('routineId: $routineId, ')
+          ..write('routineName: $routineName, ')
           ..write('blockId: $blockId, ')
           ..write('blockWeek: $blockWeek, ')
           ..write('startedAt: $startedAt, ')
@@ -2751,6 +2911,7 @@ class WorkoutSessionRow extends DataClass
   int get hashCode => Object.hash(
     id,
     routineId,
+    routineName,
     blockId,
     blockWeek,
     startedAt,
@@ -2763,6 +2924,7 @@ class WorkoutSessionRow extends DataClass
       (other is WorkoutSessionRow &&
           other.id == this.id &&
           other.routineId == this.routineId &&
+          other.routineName == this.routineName &&
           other.blockId == this.blockId &&
           other.blockWeek == this.blockWeek &&
           other.startedAt == this.startedAt &&
@@ -2773,6 +2935,7 @@ class WorkoutSessionRow extends DataClass
 class WorkoutSessionsCompanion extends UpdateCompanion<WorkoutSessionRow> {
   final Value<int> id;
   final Value<int?> routineId;
+  final Value<String?> routineName;
   final Value<int?> blockId;
   final Value<int?> blockWeek;
   final Value<DateTime> startedAt;
@@ -2781,6 +2944,7 @@ class WorkoutSessionsCompanion extends UpdateCompanion<WorkoutSessionRow> {
   const WorkoutSessionsCompanion({
     this.id = const Value.absent(),
     this.routineId = const Value.absent(),
+    this.routineName = const Value.absent(),
     this.blockId = const Value.absent(),
     this.blockWeek = const Value.absent(),
     this.startedAt = const Value.absent(),
@@ -2790,6 +2954,7 @@ class WorkoutSessionsCompanion extends UpdateCompanion<WorkoutSessionRow> {
   WorkoutSessionsCompanion.insert({
     this.id = const Value.absent(),
     this.routineId = const Value.absent(),
+    this.routineName = const Value.absent(),
     this.blockId = const Value.absent(),
     this.blockWeek = const Value.absent(),
     required DateTime startedAt,
@@ -2799,6 +2964,7 @@ class WorkoutSessionsCompanion extends UpdateCompanion<WorkoutSessionRow> {
   static Insertable<WorkoutSessionRow> custom({
     Expression<int>? id,
     Expression<int>? routineId,
+    Expression<String>? routineName,
     Expression<int>? blockId,
     Expression<int>? blockWeek,
     Expression<DateTime>? startedAt,
@@ -2808,6 +2974,7 @@ class WorkoutSessionsCompanion extends UpdateCompanion<WorkoutSessionRow> {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (routineId != null) 'routine_id': routineId,
+      if (routineName != null) 'routine_name': routineName,
       if (blockId != null) 'block_id': blockId,
       if (blockWeek != null) 'block_week': blockWeek,
       if (startedAt != null) 'started_at': startedAt,
@@ -2819,6 +2986,7 @@ class WorkoutSessionsCompanion extends UpdateCompanion<WorkoutSessionRow> {
   WorkoutSessionsCompanion copyWith({
     Value<int>? id,
     Value<int?>? routineId,
+    Value<String?>? routineName,
     Value<int?>? blockId,
     Value<int?>? blockWeek,
     Value<DateTime>? startedAt,
@@ -2828,6 +2996,7 @@ class WorkoutSessionsCompanion extends UpdateCompanion<WorkoutSessionRow> {
     return WorkoutSessionsCompanion(
       id: id ?? this.id,
       routineId: routineId ?? this.routineId,
+      routineName: routineName ?? this.routineName,
       blockId: blockId ?? this.blockId,
       blockWeek: blockWeek ?? this.blockWeek,
       startedAt: startedAt ?? this.startedAt,
@@ -2844,6 +3013,9 @@ class WorkoutSessionsCompanion extends UpdateCompanion<WorkoutSessionRow> {
     }
     if (routineId.present) {
       map['routine_id'] = Variable<int>(routineId.value);
+    }
+    if (routineName.present) {
+      map['routine_name'] = Variable<String>(routineName.value);
     }
     if (blockId.present) {
       map['block_id'] = Variable<int>(blockId.value);
@@ -2868,6 +3040,7 @@ class WorkoutSessionsCompanion extends UpdateCompanion<WorkoutSessionRow> {
     return (StringBuffer('WorkoutSessionsCompanion(')
           ..write('id: $id, ')
           ..write('routineId: $routineId, ')
+          ..write('routineName: $routineName, ')
           ..write('blockId: $blockId, ')
           ..write('blockWeek: $blockWeek, ')
           ..write('startedAt: $startedAt, ')
@@ -6231,6 +6404,7 @@ typedef $$ExercisesTableCreateCompanionBuilder =
       Value<String> metricType,
       Value<DateTime?> progressionResetAt,
       Value<String?> notes,
+      Value<String?> motionOverride,
       Value<bool> archived,
     });
 typedef $$ExercisesTableUpdateCompanionBuilder =
@@ -6248,6 +6422,7 @@ typedef $$ExercisesTableUpdateCompanionBuilder =
       Value<String> metricType,
       Value<DateTime?> progressionResetAt,
       Value<String?> notes,
+      Value<String?> motionOverride,
       Value<bool> archived,
     });
 
@@ -6392,6 +6567,11 @@ class $$ExercisesTableFilterComposer
 
   ColumnFilters<String> get notes => $composableBuilder(
     column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get motionOverride => $composableBuilder(
+    column: $table.motionOverride,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6550,6 +6730,11 @@ class $$ExercisesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get motionOverride => $composableBuilder(
+    column: $table.motionOverride,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get archived => $composableBuilder(
     column: $table.archived,
     builder: (column) => ColumnOrderings(column),
@@ -6617,6 +6802,11 @@ class $$ExercisesTableAnnotationComposer
 
   GeneratedColumn<String> get notes =>
       $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<String> get motionOverride => $composableBuilder(
+    column: $table.motionOverride,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<bool> get archived =>
       $composableBuilder(column: $table.archived, builder: (column) => column);
@@ -6743,6 +6933,7 @@ class $$ExercisesTableTableManager
                 Value<String> metricType = const Value.absent(),
                 Value<DateTime?> progressionResetAt = const Value.absent(),
                 Value<String?> notes = const Value.absent(),
+                Value<String?> motionOverride = const Value.absent(),
                 Value<bool> archived = const Value.absent(),
               }) => ExercisesCompanion(
                 id: id,
@@ -6758,6 +6949,7 @@ class $$ExercisesTableTableManager
                 metricType: metricType,
                 progressionResetAt: progressionResetAt,
                 notes: notes,
+                motionOverride: motionOverride,
                 archived: archived,
               ),
           createCompanionCallback:
@@ -6775,6 +6967,7 @@ class $$ExercisesTableTableManager
                 Value<String> metricType = const Value.absent(),
                 Value<DateTime?> progressionResetAt = const Value.absent(),
                 Value<String?> notes = const Value.absent(),
+                Value<String?> motionOverride = const Value.absent(),
                 Value<bool> archived = const Value.absent(),
               }) => ExercisesCompanion.insert(
                 id: id,
@@ -6790,6 +6983,7 @@ class $$ExercisesTableTableManager
                 metricType: metricType,
                 progressionResetAt: progressionResetAt,
                 notes: notes,
+                motionOverride: motionOverride,
                 archived: archived,
               ),
           withReferenceMapper: (p0) => p0
@@ -6908,6 +7102,7 @@ typedef $$RoutinesTableCreateCompanionBuilder =
       required String name,
       Value<int> position,
       Value<String?> folder,
+      Value<String?> templateKey,
       Value<bool> inRotation,
     });
 typedef $$RoutinesTableUpdateCompanionBuilder =
@@ -6916,6 +7111,7 @@ typedef $$RoutinesTableUpdateCompanionBuilder =
       Value<String> name,
       Value<int> position,
       Value<String?> folder,
+      Value<String?> templateKey,
       Value<bool> inRotation,
     });
 
@@ -6990,6 +7186,11 @@ class $$RoutinesTableFilterComposer
 
   ColumnFilters<String> get folder => $composableBuilder(
     column: $table.folder,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get templateKey => $composableBuilder(
+    column: $table.templateKey,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7078,6 +7279,11 @@ class $$RoutinesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get templateKey => $composableBuilder(
+    column: $table.templateKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get inRotation => $composableBuilder(
     column: $table.inRotation,
     builder: (column) => ColumnOrderings(column),
@@ -7104,6 +7310,11 @@ class $$RoutinesTableAnnotationComposer
 
   GeneratedColumn<String> get folder =>
       $composableBuilder(column: $table.folder, builder: (column) => column);
+
+  GeneratedColumn<String> get templateKey => $composableBuilder(
+    column: $table.templateKey,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<bool> get inRotation => $composableBuilder(
     column: $table.inRotation,
@@ -7196,12 +7407,14 @@ class $$RoutinesTableTableManager
                 Value<String> name = const Value.absent(),
                 Value<int> position = const Value.absent(),
                 Value<String?> folder = const Value.absent(),
+                Value<String?> templateKey = const Value.absent(),
                 Value<bool> inRotation = const Value.absent(),
               }) => RoutinesCompanion(
                 id: id,
                 name: name,
                 position: position,
                 folder: folder,
+                templateKey: templateKey,
                 inRotation: inRotation,
               ),
           createCompanionCallback:
@@ -7210,12 +7423,14 @@ class $$RoutinesTableTableManager
                 required String name,
                 Value<int> position = const Value.absent(),
                 Value<String?> folder = const Value.absent(),
+                Value<String?> templateKey = const Value.absent(),
                 Value<bool> inRotation = const Value.absent(),
               }) => RoutinesCompanion.insert(
                 id: id,
                 name: name,
                 position: position,
                 folder: folder,
+                templateKey: templateKey,
                 inRotation: inRotation,
               ),
           withReferenceMapper: (p0) => p0
@@ -8341,6 +8556,7 @@ typedef $$WorkoutSessionsTableCreateCompanionBuilder =
     WorkoutSessionsCompanion Function({
       Value<int> id,
       Value<int?> routineId,
+      Value<String?> routineName,
       Value<int?> blockId,
       Value<int?> blockWeek,
       required DateTime startedAt,
@@ -8351,6 +8567,7 @@ typedef $$WorkoutSessionsTableUpdateCompanionBuilder =
     WorkoutSessionsCompanion Function({
       Value<int> id,
       Value<int?> routineId,
+      Value<String?> routineName,
       Value<int?> blockId,
       Value<int?> blockWeek,
       Value<DateTime> startedAt,
@@ -8438,6 +8655,11 @@ class $$WorkoutSessionsTableFilterComposer
   });
   ColumnFilters<int> get id => $composableBuilder(
     column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get routineName => $composableBuilder(
+    column: $table.routineName,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8547,6 +8769,11 @@ class $$WorkoutSessionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get routineName => $composableBuilder(
+    column: $table.routineName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get blockWeek => $composableBuilder(
     column: $table.blockWeek,
     builder: (column) => ColumnOrderings(column),
@@ -8625,6 +8852,11 @@ class $$WorkoutSessionsTableAnnotationComposer
   });
   GeneratedColumn<int> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get routineName => $composableBuilder(
+    column: $table.routineName,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<int> get blockWeek =>
       $composableBuilder(column: $table.blockWeek, builder: (column) => column);
@@ -8748,6 +8980,7 @@ class $$WorkoutSessionsTableTableManager
               ({
                 Value<int> id = const Value.absent(),
                 Value<int?> routineId = const Value.absent(),
+                Value<String?> routineName = const Value.absent(),
                 Value<int?> blockId = const Value.absent(),
                 Value<int?> blockWeek = const Value.absent(),
                 Value<DateTime> startedAt = const Value.absent(),
@@ -8756,6 +8989,7 @@ class $$WorkoutSessionsTableTableManager
               }) => WorkoutSessionsCompanion(
                 id: id,
                 routineId: routineId,
+                routineName: routineName,
                 blockId: blockId,
                 blockWeek: blockWeek,
                 startedAt: startedAt,
@@ -8766,6 +9000,7 @@ class $$WorkoutSessionsTableTableManager
               ({
                 Value<int> id = const Value.absent(),
                 Value<int?> routineId = const Value.absent(),
+                Value<String?> routineName = const Value.absent(),
                 Value<int?> blockId = const Value.absent(),
                 Value<int?> blockWeek = const Value.absent(),
                 required DateTime startedAt,
@@ -8774,6 +9009,7 @@ class $$WorkoutSessionsTableTableManager
               }) => WorkoutSessionsCompanion.insert(
                 id: id,
                 routineId: routineId,
+                routineName: routineName,
                 blockId: blockId,
                 blockWeek: blockWeek,
                 startedAt: startedAt,

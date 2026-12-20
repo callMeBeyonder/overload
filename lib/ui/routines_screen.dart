@@ -15,6 +15,7 @@ import 'widgets/common.dart';
 import 'widgets/focus_controls.dart';
 import 'widgets/horizontal_edge_fade.dart';
 import 'widgets/program_groups.dart';
+import 'widgets/skeleton.dart';
 import 'widgets/tactile.dart';
 
 /// Starts a workout for [routine], guarding against double-taps via
@@ -131,8 +132,8 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
     if (name == null || !mounted) return;
     try {
       final id = await ref.read(repositoryProvider).createRoutine(name);
-      ref.read(routineVersionProvider.notifier).bump();
       if (!mounted) return;
+      ref.read(routineVersionProvider.notifier).bump();
       await Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => RoutineEditorScreen(routineId: id)),
       );
@@ -164,7 +165,7 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
       body: SafeArea(
         bottom: false,
         child: routines.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () => const ScreenSkeleton(rows: 4),
           error: (error, _) => ErrorState(
             error: error,
             onRetry: () => ref.invalidate(routinesProvider),
@@ -172,7 +173,12 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
           data: (items) {
             if (items.isEmpty) {
               return ListView(
-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  6,
+                  16,
+                  BottomPadding.of(context, minimum: 104),
+                ),
                 children: [
                   ScreenHeader(
                     kicker: 'Rotation & programs',
@@ -207,6 +213,7 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
             }
             final grouped = groupRoutines(items);
             final hasPrograms = grouped.programs.isNotEmpty;
+            final showPrograms = _programsOnly && hasPrograms;
             final query = _query.trim().toLowerCase();
             final folders =
                 grouped.personal
@@ -248,7 +255,14 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.fromLTRB(0, 10, 0, 100),
+                // Clears the extended FAB plus the gesture inset at the end
+                // of the list so the last row is never covered.
+                padding: EdgeInsets.fromLTRB(
+                  0,
+                  10,
+                  0,
+                  BottomPadding.of(context, minimum: 112),
+                ),
                 children: [
                   padded(
                     ScreenHeader(
@@ -343,7 +357,7 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
                     padded(
                       TactileSegmented(
                         labels: const ['Routines', 'Programs'],
-                        selectedIndex: _programsOnly ? 1 : 0,
+                        selectedIndex: showPrograms ? 1 : 0,
                         onChanged: (index) {
                           setState(() => _programsOnly = index == 1);
                         },
@@ -353,7 +367,7 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
                   ],
                   // While searching, both sections show their matches
                   // regardless of the segment (the hint promises it).
-                  if ((query.isNotEmpty || !_programsOnly) &&
+                  if ((query.isNotEmpty || !showPrograms) &&
                       visiblePersonal.isNotEmpty) ...[
                     padded(
                       _Panel(
@@ -372,7 +386,7 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
                     ),
                     const SizedBox(height: 16),
                   ],
-                  if ((query.isNotEmpty || _programsOnly) &&
+                  if ((query.isNotEmpty || showPrograms) &&
                       visiblePrograms.isNotEmpty) ...[
                     padded(
                       Row(
@@ -699,7 +713,7 @@ class _ProgramRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontFamily: AppTheme.monoFontFamily,
-                      fontSize: 10.5,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w500,
                       letterSpacing: 0.2,
                       color: scheme.onSurfaceVariant,
@@ -709,12 +723,12 @@ class _ProgramRow extends StatelessWidget {
               ),
             ),
             Text(
-              '${program.days.length} WO ›',
+              '${program.days.length} ${program.days.length == 1 ? 'day' : 'days'}',
               style: TextStyle(
                 fontFamily: AppTheme.monoFontFamily,
-                fontSize: 10.5,
+                fontSize: 11.5,
                 fontWeight: FontWeight.w700,
-                letterSpacing: 0.4,
+                letterSpacing: 0.3,
                 color: scheme.onSurfaceVariant,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
@@ -765,7 +779,32 @@ class _ProgramDetailScreenState extends ConsumerState<ProgramDetailScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final program = widget.program;
+    final live = ref.watch(routinesProvider);
+    var program = widget.program;
+    if (live.hasValue) {
+      ProgramGroup? found;
+      for (final group in groupRoutines(live.value!).programs) {
+        if (group.name == widget.program.name) {
+          found = group;
+          break;
+        }
+      }
+      if (found == null) {
+        return Scaffold(
+          appBar: AppBar(title: Text(widget.program.displayName)),
+          body: const EmptyState(
+            icon: PhosphorIconsRegular.warningCircle,
+            title: 'Program not found',
+            message: 'This program no longer has any routines.',
+          ),
+        );
+      }
+      program = found;
+    }
+    final expandedId =
+        _expandedId != null && program.days.any((day) => day.id == _expandedId)
+        ? _expandedId
+        : (program.days.isEmpty ? null : program.days.first.id);
 
     return Scaffold(
       appBar: AppBar(title: Text(program.displayName)),
@@ -811,10 +850,10 @@ class _ProgramDetailScreenState extends ConsumerState<ProgramDetailScreen> {
               for (final day in program.days)
                 _DayRow(
                   routine: day,
-                  expanded: day.id == _expandedId,
+                  expanded: day.id == expandedId,
                   starting: _starting.contains(day.id),
                   onTap: () => setState(
-                    () => _expandedId = _expandedId == day.id ? null : day.id,
+                    () => _expandedId = expandedId == day.id ? null : day.id,
                   ),
                   onStart: () => _start(day),
                   onEdit: () => _editRoutine(context, ref, day),
@@ -917,7 +956,9 @@ class _DayRow extends ConsumerWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        detail.value == null
+                        detail.hasError
+                            ? 'Could not load exercises'
+                            : detail.value == null
                             ? 'Loading exercises…'
                             : '${detail.value!.exercises.length} exercises · ${detail.value!.totalSets} sets',
                         style: TextStyle(
@@ -952,7 +993,9 @@ class _DayRow extends ConsumerWidget {
             ),
           ),
           AnimatedSize(
-            duration: const Duration(milliseconds: 200),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 200),
             curve: Curves.easeInOut,
             alignment: Alignment.topCenter,
             child: !expanded
@@ -972,10 +1015,8 @@ class _DayRow extends ConsumerWidget {
                           children: [
                             if (detail.value == null)
                               const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 12),
-                                child: Center(
-                                  child: CircularProgressIndicator(),
-                                ),
+                                padding: EdgeInsets.symmetric(vertical: 10),
+                                child: SkeletonBox(height: 18, radius: 6),
                               )
                             else
                               for (final item in detail.value!.exercises)

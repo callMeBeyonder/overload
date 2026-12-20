@@ -31,10 +31,12 @@ class FixedStepLoadLadder implements LoadLadder {
   @override
   double? deloadLoad(double current, {double factor = 0.9}) {
     if (!current.isFinite || current <= 0) return null;
-    final candidate = previousLoad(current);
-    // Pure bodyweight (0) has no lighter load; every positive added load can
-    // step down one 2.5 kg increment regardless of the percentage cut.
-    if (candidate == null || candidate >= current) return null;
+    if (!factor.isFinite || factor <= 0) return null;
+    final steps = ((current * factor) / increment + 0.000001).floor();
+    final candidate = (steps * increment)
+        .clamp(0.0, maximumAddedLoad)
+        .toDouble();
+    if (candidate >= current - 0.0001) return null;
     return candidate;
   }
 
@@ -90,7 +92,10 @@ class BarbellLoadLadder implements LoadLadder {
       // on its own and is deliberately excluded rather than approximated.
       if (!entry.key.isFinite || entry.key <= 0 || entry.value < 2) continue;
       final pairs = entry.value ~/ 2;
-      if (pairs > 0) result[_round(entry.key)] = pairs;
+      if (pairs > 0) {
+        final key = _round(entry.key);
+        result[key] = (result[key] ?? 0) + pairs;
+      }
     }
     return result;
   }
@@ -357,7 +362,7 @@ class EquipmentInventory {
       case EquipmentType.cable:
         return FixedStepLoadLadder.maximumAddedLoad;
       case EquipmentType.bodyweight:
-        return 0;
+        return FixedStepLoadLadder.maximumAddedLoad;
     }
   }
 
@@ -400,7 +405,7 @@ class EquipmentInventory {
               weight > 0 &&
               count != null &&
               count > 0) {
-            plates[weight] = count;
+            plates[weight] = (plates[weight] ?? 0) + count;
           }
         }
       }

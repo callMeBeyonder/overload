@@ -65,13 +65,23 @@ class AutoReason extends Equatable {
   List<Object?> get props => [title, detail, tone];
 }
 
-AutoReason _gradeReason(AutoGrade grade) {
+AutoReason _gradeReason(AutoGrade grade, AutoAction action) {
   final detail = switch (grade) {
     AutoGrade.largeMiss => 'The session fell well below target.',
     AutoGrade.smallMiss => 'The session was one rep under target.',
-    AutoGrade.hold => 'The session landed within one rep of target.',
-    AutoGrade.smallProgress => 'The session earned a one-rep progression.',
-    AutoGrade.largeProgress => 'The session earned a two-rep progression.',
+    AutoGrade.hold => 'The session landed near target without a clear move.',
+    AutoGrade.smallProgress =>
+      action == AutoAction.loadJump
+          ? 'The session cleared the progress benchmark and earned a load increase.'
+          : action == AutoAction.maxLoadHeld
+          ? 'The session earned a progression, but the rep ceiling at max load is reached.'
+          : 'The session earned a one-rep progression.',
+    AutoGrade.largeProgress =>
+      action == AutoAction.loadJump
+          ? 'The session cleared the progress benchmark and earned a load increase.'
+          : action == AutoAction.maxLoadHeld
+          ? 'The session earned a progression, but the rep ceiling at max load is reached.'
+          : 'The session earned a two-rep progression.',
   };
   final tone = switch (grade) {
     AutoGrade.largeMiss => AutoTone.caution,
@@ -190,7 +200,7 @@ double rirAdjustedE1Rm({
   required int rir,
 }) {
   if (!weight.isFinite || weight <= 0 || reps <= 0 || rir < 0) return 0;
-  final effectiveReps = math.min(15, math.max(1, reps + math.min(rir, 6)));
+  final effectiveReps = math.min(15, math.max(1, reps + rir));
   return weight * (1 + effectiveReps / 30);
 }
 
@@ -668,7 +678,7 @@ class AutoProgressionEngine {
             AutoReason(
               title: 'Return after a break',
               detail:
-                  'The first sessions back use at most 8 reps at RIR 4, and '
+                  'The first sessions back use $startReps reps at RIR 4, and '
                   'the load is stepped down one achievable step for the '
                   'first of them. This is a conservative re-entry '
                   'heuristic, not a tested detraining formula.',
@@ -811,7 +821,7 @@ class AutoProgressionEngine {
                 if (!explanation.reasons.any(
                   (reason) => reason.title == 'Grade',
                 ))
-                  _gradeReason(grade),
+                  _gradeReason(grade, action),
               ],
               warnings: explanation.warnings,
               benchmark: explanation.benchmark,
@@ -886,12 +896,62 @@ class AutoProgressionEngine {
           rir > maxRir) {
         return true;
       }
+      final left = set.leftWeight;
+      final right = set.rightWeight;
+      if (left != null || right != null) {
+        // Unilateral sets store the mean of the two sides in actualWeight,
+        // which may not itself sit on the equipment ladder. Validate each
+        // recorded side against the ladder and that actualWeight is their
+        // mean, since actualWeight drives the load math.
+        if (left == null || right == null) return true;
+        if (!left.isFinite || left < 0 || !right.isFinite || right < 0) {
+          return true;
+        }
+        if ((weight - (left + right) / 2).abs() > _epsilon) return true;
+        final normalizedLeft = normalizeLoad(equipment, left);
+        final normalizedRight = normalizeLoad(equipment, right);
+        return normalizedLeft == null ||
+            (normalizedLeft - left).abs() > _epsilon ||
+            normalizedRight == null ||
+            (normalizedRight - right).abs() > _epsilon;
+      }
       final normalized = normalizeLoad(equipment, weight);
       return normalized == null || (normalized - weight).abs() > _epsilon;
     });
+    // Working rows must be numbered consecutively after the warm-up block,
+    // and the completed working sets must be exactly those rows.
+    final warmupNumbers =
+        ordered
+            .where((set) => set.isWarmup)
+            .map((set) => set.setNumber)
+            .toList()
+          ..sort();
+    final workingNumbers = workingOrdered.map((set) => set.setNumber).toList()
+      ..sort();
+    final completedNumbers = completed.map((set) => set.setNumber).toList()
+      ..sort();
+    final validWarmupNumbers = [
+      for (var index = 0; index < warmupNumbers.length; index++)
+        warmupNumbers[index] == index + 1,
+    ].every((value) => value);
+    final workingStart = warmupNumbers.length + 1;
+    final validWorkingNumbers =
+        workingNumbers.length == count &&
+        [
+          for (var index = 0; index < workingNumbers.length; index++)
+            workingNumbers[index] == workingStart + index,
+        ].every((value) => value);
+    final completedMatchesWorking =
+        completedNumbers.length == workingNumbers.length &&
+        [
+          for (var index = 0; index < completedNumbers.length; index++)
+            completedNumbers[index] == workingNumbers[index],
+        ].every((value) => value);
     final unexpectedSetCount =
         completed.length != count ||
-        completed.map((set) => set.setNumber).toSet().length != count;
+        !validWarmupNumbers ||
+        !validWorkingNumbers ||
+        !completedMatchesWorking;
 
     if (invalidPerformance || unexpectedSetCount) {
       return hold(
@@ -899,7 +959,7 @@ class AutoProgressionEngine {
         weight: fallbackWeight,
         reps: sessionReps,
         rirs: sessionRirs,
-        nextFailureCount: failureCount,
+        nextFailureCount: block?.isDeload == true ? 0 : failureCount,
         nextPhase: block != null ? 0 : phase,
         explanation: AutoExplanation(
           headline: 'Hold until the data is complete',
@@ -921,17 +981,26 @@ class AutoProgressionEngine {
       );
     }
 
-    final weight = completed.first.actualWeight!;
-    final mixedLoads = completed.any(
-      (set) => (set.actualWeight! - weight).abs() > _epsilon,
-    );
+    final rawWeight = completed.first.actualWeight!;
+    final weight = normalizeLoad(equipment, rawWeight) ?? rawWeight;
+    final firstHasSides =
+        completed.first.leftWeight != null &&
+        completed.first.rightWeight != null;
+    final mixedLoads = completed.any((set) {
+      if ((set.actualWeight! - rawWeight).abs() > _epsilon) return true;
+      final hasSides = set.leftWeight != null && set.rightWeight != null;
+      if (hasSides != firstHasSides) return true;
+      if (!firstHasSides) return false;
+      return (set.leftWeight! - completed.first.leftWeight!).abs() > _epsilon ||
+          (set.rightWeight! - completed.first.rightWeight!).abs() > _epsilon;
+    });
     if (mixedLoads) {
       return hold(
         action: AutoAction.repeatMixedWeights,
         weight: fallbackWeight,
         reps: sessionReps,
         rirs: sessionRirs,
-        nextFailureCount: failureCount,
+        nextFailureCount: block?.isDeload == true ? 0 : failureCount,
         nextPhase: block != null ? 0 : phase,
         explanation: AutoExplanation(
           headline: 'Hold this target',
@@ -1002,7 +1071,9 @@ class AutoProgressionEngine {
 
     final benchmark = _benchmarkText(analysisSets, mid);
     final firstSummary = _firstSetSummary(analysisSets.first, mid);
-    currentBestE1rm = _bestE1Rm(analysisSets);
+    currentBestE1rm = equipment == EquipmentType.bodyweight
+        ? null
+        : _bestE1Rm(analysisSets);
     trendE1rm = _trendE1Rm(history, currentBestE1rm);
     confidence = _confidence(history, currentBestE1rm);
     rebuildTrendReasons();
@@ -1149,8 +1220,9 @@ class AutoProgressionEngine {
               AutoReason(
                 title: 'No progression',
                 detail:
-                    'This session does not change load, reps, failure '
-                    'count, or the reactive deload cooldown.',
+                    'This session resets the failure count and effort phase; '
+                    'the load stays the same and the reactive deload cooldown '
+                    'is cleared.',
               ),
             ],
             benchmark: benchmark,
@@ -1344,6 +1416,41 @@ class AutoProgressionEngine {
             ),
           );
         }
+        if (trimIsNoop) {
+          return hold(
+            action: AutoAction.hold,
+            grade: grade,
+            weight: weight,
+            reps: sessionReps,
+            rirs: List<int>.filled(count, blockRir),
+            nextFailureCount: failures,
+            nextPhase: 0,
+            explanation: AutoExplanation(
+              headline: 'Repeat ${_weightLabel(weight)} × ${sessionReps.first}',
+              summary:
+                  'The session was just under target, but reps are already at '
+                  'the bottom of your $low–$high range and no lighter load is '
+                  'available. Hold this target once before a deload.',
+              reasons: [
+                AutoReason(
+                  title: 'Small miss',
+                  detail: 'Actual $firstSummary.',
+                  tone: AutoTone.caution,
+                ),
+                AutoReason(
+                  title: 'At the floor',
+                  detail:
+                      'Reps cannot go below $low in this range and your '
+                      'equipment has no lighter load.',
+                ),
+                ...trendReasons,
+              ],
+              warnings: warningList(),
+              benchmark: benchmark,
+              equipmentNote: note,
+            ),
+          );
+        }
         return hold(
           action: AutoAction.adjustDown,
           grade: grade,
@@ -1379,6 +1486,12 @@ class AutoProgressionEngine {
       }
 
       if (grade == AutoGrade.hold) {
+        final withinOnePoint = List.generate(
+          analysisCount,
+          (index) =>
+              (actualReps[index] + actualRirs[index]) -
+              (targetReps[index] + targetRirs[index]),
+        ).every((delta) => delta.abs() <= 1);
         return hold(
           action: AutoAction.hold,
           grade: grade,
@@ -1391,9 +1504,12 @@ class AutoProgressionEngine {
             headline:
                 'Hold ${_weightLabel(weight)} × ${sessionReps.first} @ '
                 '$blockRir RIR',
-            summary:
-                'The session landed within a rep of target. Hold this '
-                'block target and let the next session decide the move.',
+            summary: withinOnePoint
+                ? 'The session landed within a rep of target. Hold this '
+                      'block target and let the next session decide the move.'
+                : 'The session had mixed results relative to target. Hold '
+                      'this block target and let the next session decide the '
+                      'move.',
             reasons: [
               AutoReason(title: 'On target', detail: 'Actual $firstSummary.'),
               AutoReason(
@@ -1626,9 +1742,7 @@ class AutoProgressionEngine {
             headline:
                 'Keep ${_weightLabel(weight)}, expand to ${expanded.first}',
             summary:
-                'You hit the top of the range. $predictionText That is '
-                'too heavy for the bottom of your $low–$high range, so the '
-                'block expands the range by one rep first.',
+                'You hit the top of the range. $predictionText ${equipment == EquipmentType.bodyweight ? 'The block expands the range by one rep before adding load.' : 'That is too heavy for the bottom of your $low–$high range, so the block expands the range by one rep first.'}',
             reasons: [
               AutoReason(
                 title: 'Predicted reps',
@@ -1665,9 +1779,9 @@ class AutoProgressionEngine {
               'New load: ${_weightLabel(weight)} → ${_weightLabel(nextLoad)}',
           summary:
               'You beat the block target at ${_weightLabel(weight)}. The '
-              'next achievable load is ${_weightLabel(nextLoad)} '
-              '(+${_percent(ratio)}). $predictionText Reps reset to $low at '
-              'RIR $blockRir.',
+              'next achievable load is ${_weightLabel(nextLoad)}'
+              '${weight > 0 ? ' (+${_percent(ratio)})' : ''}. '
+              '$predictionText Reps reset to $low at RIR $blockRir.',
           reasons: [
             AutoReason(
               title: 'Target beaten',
@@ -1932,13 +2046,14 @@ class AutoProgressionEngine {
             sessionRirs.first > 0 &&
             ratio > profile.jumpTolerance) {
           final loweredRir = sessionRirs.first - 1;
+          final nextPhase = math.max(0, math.min(3, startingRir - loweredRir));
           return hold(
             action: AutoAction.effortStep,
             weight: weight,
             reps: sessionReps,
             rirs: List<int>.filled(count, loweredRir),
             nextFailureCount: 0,
-            nextPhase: phase,
+            nextPhase: nextPhase,
             explanation: AutoExplanation(
               headline:
                   'Keep ${_weightLabel(weight)} × ${sessionReps.first}, build to RIR $loweredRir',
@@ -2017,11 +2132,13 @@ class AutoProgressionEngine {
             explanation: AutoExplanation(
               headline:
                   'Keep ${_weightLabel(weight)}, expand to ${expanded.first}',
-              summary:
-                  'You hit the top of the range. $predictionText That is '
-                  'too heavy for the bottom of your $low–$high range, so '
-                  'Overload uses a weight match first. The next load is a '
-                  '${_percent(ratio)} jump.',
+              summary: equipment == EquipmentType.bodyweight
+                  ? 'You hit the top of the range. $predictionText '
+                        'Overload expands the rep range before adding load.'
+                  : 'You hit the top of the range. $predictionText That is '
+                        'too heavy for the bottom of your $low–$high range, so '
+                        'Overload uses a weight match first. The next load is a '
+                        '${_percent(ratio)} jump.',
               reasons: [
                 AutoReason(
                   title: 'Predicted reps',
@@ -2038,9 +2155,10 @@ class AutoProgressionEngine {
                 ),
                 AutoReason(
                   title: 'Smaller change',
-                  detail:
-                      'One more rep is a smaller change than a '
-                      '${_percent(ratio)} load jump.',
+                  detail: equipment == EquipmentType.bodyweight
+                      ? 'One more rep is a smaller change than adding load.'
+                      : 'One more rep is a smaller change than a '
+                            '${_percent(ratio)} load jump.',
                 ),
                 ...consistencyReasons,
                 ...trendReasons,
@@ -2065,8 +2183,9 @@ class AutoProgressionEngine {
                 'New load: ${_weightLabel(weight)} → ${_weightLabel(nextLoad)}',
             summary:
                 'You beat the target at ${_weightLabel(weight)}. The next '
-                'achievable load is ${_weightLabel(nextLoad)} '
-                '(+${_percent(ratio)}). $predictionText Reps reset to $low at '
+                'achievable load is ${_weightLabel(nextLoad)}'
+                '${weight > 0 ? ' (+${_percent(ratio)})' : ''}. '
+                '$predictionText Reps reset to $low at '
                 'RIR $startingRir.',
             reasons: [
               AutoReason(
@@ -2200,6 +2319,40 @@ class AutoProgressionEngine {
           ),
         );
       }
+      if (trimIsNoop) {
+        return hold(
+          action: AutoAction.hold,
+          weight: weight,
+          reps: sessionReps,
+          rirs: sessionRirs,
+          nextFailureCount: failures,
+          nextPhase: phase,
+          explanation: AutoExplanation(
+            headline: 'Repeat ${_weightLabel(weight)} × ${sessionReps.first}',
+            summary:
+                'The session was just under target, but reps are already at '
+                'the bottom of your $low–$high range and no lighter load is '
+                'available. Hold this target once before a deload.',
+            reasons: [
+              AutoReason(
+                title: 'Small miss',
+                detail: 'Actual $firstSummary.',
+                tone: AutoTone.caution,
+              ),
+              AutoReason(
+                title: 'At the floor',
+                detail:
+                    'Reps cannot go below $low in this range and your '
+                    'equipment has no lighter load.',
+              ),
+              ...trendReasons,
+            ],
+            warnings: warningList(),
+            benchmark: benchmark,
+            equipmentNote: note,
+          ),
+        );
+      }
       return hold(
         action: AutoAction.adjustDown,
         weight: weight,
@@ -2234,6 +2387,12 @@ class AutoProgressionEngine {
       );
     }
 
+    final withinOnePoint = List.generate(
+      analysisCount,
+      (index) =>
+          (actualReps[index] + actualRirs[index]) -
+          (targetReps[index] + targetRirs[index]),
+    ).every((delta) => delta.abs() <= 1);
     return hold(
       action: AutoAction.hold,
       weight: weight,
@@ -2245,9 +2404,11 @@ class AutoProgressionEngine {
         headline:
             'Hold ${_weightLabel(weight)} × ${sessionReps.first} @ '
             '${sessionRirs.first} RIR',
-        summary:
-            'The set landed within a rep of target. Hold the target and '
-            'let the next session decide the move.',
+        summary: withinOnePoint
+            ? 'The set landed within a rep of target. Hold the target and '
+                  'let the next session decide the move.'
+            : 'The session had mixed results relative to target. Hold the '
+                  'target and let the next session decide the move.',
         reasons: [
           AutoReason(title: 'On target', detail: 'Actual $firstSummary.'),
           AutoReason(
@@ -2300,10 +2461,6 @@ class AutoProgressionEngine {
         return 'No lighter load is available, so trimming reps is the '
             'smallest change.';
       }
-      if (equipment == EquipmentType.bodyweight) {
-        return 'Bodyweight has no lighter load, so trimming reps is the '
-            'smallest change.';
-      }
       final previous = inventory.ladderFor(equipment).previousLoad(weight);
       if (previous == null) {
         return 'No lighter load is available, so trimming reps is the '
@@ -2326,8 +2483,10 @@ class AutoProgressionEngine {
       // example the first session at a guessed starting weight, off by
       // eight points — trims several, bounded by the bottom of the range.
       final stepDown = (-delta - deadband + 2) ~/ 2;
-      final newReps = math.max(low, next.reps - stepDown);
-      if (newReps == next.reps) {
+      final newReps = next.reps <= low
+          ? next.reps
+          : math.max(low, next.reps - stepDown);
+      if (next.reps <= low || newReps == next.reps) {
         return AutoAdjustment(
           changed: false,
           original: next,
@@ -2363,13 +2522,14 @@ class AutoProgressionEngine {
         adjusted: next,
         headline: 'Set ${next.setNumber} stays at ${next.reps} reps',
         detail:
-            'Set ${performed.setNumber} scored $scoreText, one point above '
-            'target. ${profile.label} expects about '
+            'Set ${performed.setNumber} scored $scoreText, '
+            '${delta == 1 ? 'one point' : '$delta points'} above target. '
+            '${profile.label} expects about '
             '${(expectedFatigue * 10).round() / 10} reps of fatigue by set '
             '${next.setNumber}, so the surplus is already accounted for.',
         reason:
-            'Hold the target: the exercise profile says that one point of '
-            'surplus is normal fatigue, not a reason to ask for more.',
+            'Hold the target: the exercise profile says that surplus is '
+            'normal fatigue, not a reason to ask for more.',
       );
     }
 
@@ -2380,8 +2540,10 @@ class AutoProgressionEngine {
       final cap = atMaxLoad
           ? high + profile.maxRepExtension
           : high + profile.coarseJumpRepExtension;
-      final newReps = math.min(cap, next.reps + stepUp);
-      if (newReps == next.reps) {
+      final newReps = next.reps >= cap
+          ? next.reps
+          : math.min(cap, next.reps + stepUp);
+      if (next.reps >= cap || newReps == next.reps) {
         return AutoAdjustment(
           changed: false,
           original: next,

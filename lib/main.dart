@@ -138,62 +138,127 @@ class _StartupAppState extends State<_StartupApp> {
 /// Branded Tactile Iron splash shown while the repository initializes:
 /// the orange bolt tile, the OVERLOAD wordmark and a mono readout line.
 /// Matches the native launch icon so cold start reads as one surface.
-class _StartupSplash extends StatelessWidget {
+class _StartupSplash extends StatefulWidget {
   const _StartupSplash();
+
+  @override
+  State<_StartupSplash> createState() => _StartupSplashState();
+}
+
+class _StartupSplashState extends State<_StartupSplash>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.value = 1;
+    } else if (_controller.isDismissed) {
+      _controller.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final tokens = theme.extension<OverloadTokens>() ?? OverloadTokens.dark;
+    final pop = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0, 0.72, curve: Curves.easeOutBack),
+    );
+    final fade = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.25, 1, curve: Curves.easeOutCubic),
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Container(
-          width: 76,
-          height: 76,
-          decoration: BoxDecoration(
-            color: scheme.primary,
-            borderRadius: BorderRadius.circular(16),
-            border: Border(
-              left: const BorderSide(color: Color(0xFFBD3208)),
-              right: const BorderSide(color: Color(0xFFBD3208)),
-              top: const BorderSide(color: Color(0xFFBD3208)),
-              bottom: const BorderSide(color: Color(0xFFBD3208), width: 3),
+        ScaleTransition(
+          scale: Tween<double>(begin: 0.86, end: 1).animate(pop),
+          child: FadeTransition(
+            opacity: _controller,
+            child: Container(
+              width: 76,
+              height: 76,
+              decoration: BoxDecoration(
+                color: scheme.primary,
+                borderRadius: BorderRadius.circular(16),
+                border: Border(
+                  left: BorderSide(color: tokens.primaryEdgeDeep),
+                  right: BorderSide(color: tokens.primaryEdgeDeep),
+                  top: BorderSide(color: tokens.primaryEdgeDeep),
+                  bottom: BorderSide(color: tokens.primaryEdgeDeep, width: 3),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: scheme.primary.withValues(alpha: 0.28),
+                    blurRadius: 26,
+                    spreadRadius: 2,
+                  ),
+                ],
+              ),
+              child: Icon(
+                PhosphorIconsFill.lightning,
+                size: 42,
+                color: scheme.onPrimary,
+              ),
             ),
-          ),
-          child: Icon(
-            PhosphorIconsFill.lightning,
-            size: 42,
-            color: scheme.onPrimary,
           ),
         ),
         const SizedBox(height: 20),
-        Text(
-          'OVERLOAD',
-          style: theme.textTheme.displayMedium?.copyWith(
-            fontSize: 30,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 3,
-            color: scheme.onSurface,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'TACTILE IRON · KG ONLY',
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: scheme.secondary,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 1.4,
+        FadeTransition(
+          opacity: fade,
+          child: Column(
+            children: [
+              Text(
+                'OVERLOAD',
+                style: theme.textTheme.displayMedium?.copyWith(
+                  fontSize: 30,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 3,
+                  color: scheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'TRAIN · LOG · PROGRESS',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.secondary,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.4,
+                ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 26),
-        SizedBox(
-          width: 140,
-          child: LinearProgressIndicator(
-            minHeight: 3,
-            backgroundColor: scheme.surfaceContainerHighest,
-            color: scheme.secondary,
+        FadeTransition(
+          opacity: fade,
+          child: SizedBox(
+            width: 140,
+            child: LinearProgressIndicator(
+              minHeight: 3,
+              backgroundColor: scheme.surfaceContainerHighest,
+              color: scheme.secondary,
+            ),
           ),
         ),
       ],

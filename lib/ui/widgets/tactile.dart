@@ -106,7 +106,7 @@ enum KeycapVariant { normal, orange, mint }
 
 /// Raised hardware keycap button (`.keycap`): keycap fill, 1px border with a
 /// 2px bottom edge so it sits proud of the chassis, mono label.
-class KeycapButton extends StatelessWidget {
+class KeycapButton extends StatefulWidget {
   const KeycapButton({
     super.key,
     required this.label,
@@ -123,18 +123,34 @@ class KeycapButton extends StatelessWidget {
   final String? semanticLabel;
 
   @override
+  State<KeycapButton> createState() => _KeycapButtonState();
+}
+
+class _KeycapButtonState extends State<KeycapButton> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = _scheme(theme);
     final tokens = _tokens(theme);
+    final label = widget.label;
+    final onPressed = widget.onPressed;
+    final variant = widget.variant;
+    final icon = widget.icon;
+    final semanticLabel = widget.semanticLabel;
     final enabled = onPressed != null;
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final pressed = _pressed && enabled && !reduceMotion;
+    final duration = reduceMotion ? Duration.zero : AppMotion.fast;
 
     // Rounded corners require uniform border colours, so the proud 2px
     // bottom edge keeps the border colour and only gains width.
     final (Color fill, Color border, Color foreground) = switch (variant) {
       KeycapVariant.orange => (
         scheme.primary,
-        const Color(0xFFC7370C),
+        tokens.primaryEdge,
         scheme.onPrimary,
       ),
       KeycapVariant.mint => (
@@ -162,56 +178,71 @@ class KeycapButton extends StatelessWidget {
             color: Colors.transparent,
             child: InkWell(
               borderRadius: BorderRadius.circular(8),
+              onHighlightChanged: enabled
+                  ? (value) {
+                      if (_pressed != value) {
+                        setState(() => _pressed = value);
+                      }
+                    }
+                  : null,
               onTap: enabled
                   ? () {
                       Haptics.tap();
-                      onPressed!();
+                      onPressed();
                     }
                   : null,
-              child: Container(
-                constraints: BoxConstraints(
-                  minHeight: 44,
-                  minWidth: label.isEmpty ? 44 : 0,
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: fill,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border(
-                    left: BorderSide(color: border, width: 1),
-                    right: BorderSide(color: border, width: 1),
-                    top: BorderSide(color: border, width: 1),
-                    bottom: BorderSide(color: border, width: 2),
+              child: AnimatedScale(
+                scale: pressed ? 0.97 : 1,
+                duration: duration,
+                curve: AppMotion.standard,
+                child: AnimatedContainer(
+                  duration: duration,
+                  curve: AppMotion.standard,
+                  transform: Matrix4.translationValues(0, pressed ? 1.5 : 0, 0),
+                  constraints: BoxConstraints(
+                    minHeight: 44,
+                    minWidth: label.isEmpty ? 44 : 0,
                   ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (icon != null) ...[
-                      Icon(icon, size: 15, color: foreground),
-                      if (label.isNotEmpty) const SizedBox(width: 6),
-                    ],
-                    if (label.isNotEmpty)
-                      Flexible(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          softWrap: false,
-                          style: TextStyle(
-                            fontFamily: AppTheme.monoFontFamily,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.5,
-                            color: foreground,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: fill,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border(
+                      left: BorderSide(color: border, width: 1),
+                      right: BorderSide(color: border, width: 1),
+                      top: BorderSide(color: border, width: 1),
+                      bottom: BorderSide(color: border, width: pressed ? 1 : 2),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (icon != null) ...[
+                        Icon(icon, size: 15, color: foreground),
+                        if (label.isNotEmpty) const SizedBox(width: 6),
+                      ],
+                      if (label.isNotEmpty)
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            softWrap: false,
+                            style: TextStyle(
+                              fontFamily: AppTheme.monoFontFamily,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.5,
+                              color: foreground,
+                            ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -224,7 +255,7 @@ class KeycapButton extends StatelessWidget {
 
 /// The big orange primary action (`.engage-btn`): full-width, 48px tall,
 /// darker 3px bottom edge like a chunky machine button.
-class EngageButton extends StatelessWidget {
+class EngageButton extends StatefulWidget {
   const EngageButton({
     super.key,
     required this.label,
@@ -239,10 +270,26 @@ class EngageButton extends StatelessWidget {
   final bool busy;
 
   @override
+  State<EngageButton> createState() => _EngageButtonState();
+}
+
+class _EngageButtonState extends State<EngageButton> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = _scheme(theme);
+    final tokens = _tokens(theme);
+    final label = widget.label;
+    final onPressed = widget.onPressed;
+    final icon = widget.icon;
+    final busy = widget.busy;
     final enabled = onPressed != null && !busy;
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final pressed = _pressed && enabled && !reduceMotion;
+    final duration = reduceMotion ? Duration.zero : AppMotion.fast;
     return Semantics(
       button: true,
       enabled: enabled,
@@ -254,57 +301,75 @@ class EngageButton extends StatelessWidget {
           color: Colors.transparent,
           child: InkWell(
             borderRadius: BorderRadius.circular(10),
+            onHighlightChanged: enabled
+                ? (value) {
+                    if (_pressed != value) {
+                      setState(() => _pressed = value);
+                    }
+                  }
+                : null,
             onTap: enabled
                 ? () {
                     Haptics.medium();
-                    onPressed!();
+                    onPressed();
                   }
                 : null,
-            child: Container(
-              width: double.infinity,
-              height: 50,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: scheme.primary,
-                borderRadius: BorderRadius.circular(10),
-                border: Border(
-                  left: BorderSide(color: const Color(0xFFBD3208), width: 1),
-                  right: BorderSide(color: const Color(0xFFBD3208), width: 1),
-                  top: BorderSide(color: const Color(0xFFBD3208), width: 1),
-                  bottom: BorderSide(color: const Color(0xFFBD3208), width: 3),
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (busy)
-                    SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.4,
-                        color: scheme.onPrimary,
-                      ),
-                    )
-                  else if (icon != null)
-                    Icon(icon, size: 18, color: scheme.onPrimary),
-                  if (busy || icon != null) const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      softWrap: false,
-                      style: TextStyle(
-                        fontFamily: AppTheme.monoFontFamily,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.6,
-                        color: scheme.onPrimary,
-                      ),
+            child: AnimatedScale(
+              scale: pressed ? 0.985 : 1,
+              duration: duration,
+              curve: AppMotion.standard,
+              child: AnimatedContainer(
+                duration: duration,
+                curve: AppMotion.standard,
+                transform: Matrix4.translationValues(0, pressed ? 2 : 0, 0),
+                width: double.infinity,
+                height: 50,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: scheme.primary,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border(
+                    left: BorderSide(color: tokens.primaryEdgeDeep, width: 1),
+                    right: BorderSide(color: tokens.primaryEdgeDeep, width: 1),
+                    top: BorderSide(color: tokens.primaryEdgeDeep, width: 1),
+                    bottom: BorderSide(
+                      color: tokens.primaryEdgeDeep,
+                      width: pressed ? 1 : 3,
                     ),
                   ),
-                ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (busy)
+                      SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.4,
+                          color: scheme.onPrimary,
+                        ),
+                      )
+                    else if (icon != null)
+                      Icon(icon, size: 18, color: scheme.onPrimary),
+                    if (busy || icon != null) const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontFamily: AppTheme.monoFontFamily,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.6,
+                          color: scheme.onPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -554,6 +619,45 @@ class PlateDots extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// Gives any tappable child the same press physics as the keycap buttons:
+/// a quick scale-down while a pointer is held on it. It listens to raw
+/// pointer events, so it never competes with the child's gesture arena
+/// (InkWell, buttons, chips all keep working). Reduced motion disables it.
+class PressableScale extends StatefulWidget {
+  const PressableScale({super.key, required this.child, this.scale = 0.96});
+
+  final Widget child;
+  final double scale;
+
+  @override
+  State<PressableScale> createState() => _PressableScaleState();
+}
+
+class _PressableScaleState extends State<PressableScale> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed == value) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return Listener(
+      onPointerDown: (_) => _setPressed(true),
+      onPointerUp: (_) => _setPressed(false),
+      onPointerCancel: (_) => _setPressed(false),
+      child: AnimatedScale(
+        scale: _pressed && !reduceMotion ? widget.scale : 1,
+        duration: reduceMotion ? Duration.zero : AppMotion.fast,
+        curve: AppMotion.standard,
+        child: widget.child,
       ),
     );
   }

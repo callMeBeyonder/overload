@@ -16,6 +16,7 @@ Future<_Fixture> _seedSingleExercise(
   required int repMin,
   required int repMax,
   required double startingWeight,
+  bool autoWarmups = false,
 }) async {
   final exerciseId = await db
       .into(db.exercises)
@@ -41,6 +42,7 @@ Future<_Fixture> _seedSingleExercise(
           repMin: Value(repMin),
           repMax: Value(repMax),
           restSeconds: const Value(120),
+          autoWarmups: Value(autoWarmups),
         ),
       );
   return (exerciseId: exerciseId, routineId: routineId);
@@ -632,6 +634,92 @@ void main() {
     await repo.finishWorkout(sessionId);
     expect(await repo.getPerformanceHistory(fixture.exerciseId), isEmpty);
   });
+
+  test(
+    'auto warmups do not replace the working load on a planned deload',
+    () async {
+      final fixture = await _seedSingleExercise(
+        db,
+        name: 'Test Bench Press',
+        equipment: EquipmentType.barbell,
+        repMin: 6,
+        repMax: 10,
+        startingWeight: 40,
+        autoWarmups: true,
+      );
+      await repo.ensureActiveBlock(
+        now: DateTime.now().subtract(const Duration(days: 35)),
+      );
+      final sessionId = await repo.startWorkout(fixture.routineId);
+      final detail = await repo.getSessionDetail(sessionId);
+      final sets = detail.exercises.single.sets;
+      expect(sets.where((set) => set.isWarmup), isNotEmpty);
+      final workingSets = sets.where((set) => !set.isWarmup).toList();
+      expect(workingSets.every((set) => set.targetWeight == 40), isTrue);
+      for (final set in workingSets) {
+        await repo.updateSet(
+          set.id,
+          actualWeight: 40,
+          actualReps: 6,
+          actualRir: 4,
+          completed: true,
+        );
+      }
+      await repo.finishWorkout(sessionId);
+
+      final progress = await repo.getProgress(fixture.exerciseId);
+      expect(progress, isNotNull);
+      expect(progress!.nextWeight, 40);
+    },
+  );
+
+  test(
+    'duplicate exercise rows in one session produce separate history points',
+    () async {
+      final fixture = await _seedSingleExercise(
+        db,
+        name: 'Test Bench Press',
+        equipment: EquipmentType.barbell,
+        repMin: 6,
+        repMax: 10,
+        startingWeight: 30,
+      );
+      await db
+          .into(db.routineExercises)
+          .insert(
+            RoutineExercisesCompanion.insert(
+              routineId: fixture.routineId,
+              exerciseId: fixture.exerciseId,
+              position: const Value(1),
+              sets: const Value(3),
+              repMin: const Value(6),
+              repMax: const Value(10),
+              restSeconds: const Value(120),
+            ),
+          );
+      await repo.ensureActiveBlock(now: DateTime.now());
+      final sessionId = await repo.startWorkout(fixture.routineId);
+      final detail = await repo.getSessionDetail(sessionId);
+      expect(detail.exercises.length, 2);
+      for (final exercise in detail.exercises) {
+        for (final set in exercise.sets) {
+          await repo.updateSet(
+            set.id,
+            actualWeight: 30,
+            actualReps: 8,
+            actualRir: 3,
+            completed: true,
+          );
+        }
+      }
+      await repo.finishWorkout(sessionId);
+
+      final history = await repo.getPerformanceHistory(fixture.exerciseId);
+      expect(history.length, 2);
+      expect(history.every((point) => point.sets == 3), isTrue);
+      expect(history.every((point) => point.topWeight == 30), isTrue);
+    },
+  );
 
   test(
     'completed sets with missing actuals hold and stay out of history',

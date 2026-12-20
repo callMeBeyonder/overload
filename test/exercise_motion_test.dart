@@ -53,6 +53,8 @@ void main() {
       'Chest-Supported T-Bar Row': ExerciseMotionKind.horizontalPull,
       'Cable Close-Grip Row': ExerciseMotionKind.horizontalPull,
       'Seated Face Pull': ExerciseMotionKind.facePull,
+      'Dumbbell Row': ExerciseMotionKind.horizontalPull,
+      'Meadows Row': ExerciseMotionKind.horizontalPull,
       'Chest-Supported Reverse Fly': ExerciseMotionKind.reverseFly,
       'Reverse Cable Crossover': ExerciseMotionKind.reverseFly,
       'Band Rear Delt Fly': ExerciseMotionKind.reverseFly,

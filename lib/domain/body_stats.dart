@@ -31,8 +31,15 @@ List<WeeklyBodyweightAverage> weeklyBodyweightAverages(
   final sums = <DateTime, double>{};
   final counts = <DateTime, int>{};
   for (final entry in entries) {
-    final day = DateTime(entry.date.year, entry.date.month, entry.date.day);
-    final monday = day.subtract(Duration(days: day.weekday - 1));
+    // Calendar-day arithmetic via UTC avoids DST midnight shifts splitting a
+    // single Monday-start week into two groups.
+    final utcDay = DateTime.utc(
+      entry.date.year,
+      entry.date.month,
+      entry.date.day,
+    );
+    final mondayUtc = utcDay.subtract(Duration(days: utcDay.weekday - 1));
+    final monday = DateTime(mondayUtc.year, mondayUtc.month, mondayUtc.day);
     sums[monday] = (sums[monday] ?? 0) + entry.weightKg;
     counts[monday] = (counts[monday] ?? 0) + 1;
   }
@@ -90,7 +97,15 @@ List<StrengthScorePoint> strengthScoreSeries({
     for (final history in historiesByExerciseId.values) {
       var best = 0.0;
       for (final point in history) {
-        if (!point.date.isAfter(entry.date) && point.estimated1Rm > best) {
+        final sameOrEarlierDay =
+            !DateTime.utc(
+              point.date.year,
+              point.date.month,
+              point.date.day,
+            ).isAfter(
+              DateTime.utc(entry.date.year, entry.date.month, entry.date.day),
+            );
+        if (sameOrEarlierDay && point.estimated1Rm > best) {
           best = point.estimated1Rm;
         }
       }
@@ -106,5 +121,84 @@ List<StrengthScorePoint> strengthScoreSeries({
       ),
     );
   }
+  // Append a synthetic current point when lifts exist after the last weigh-in
+  // (or before the first one) so the trend endpoint matches the headline.
+  BodyweightEntry? latestEntry;
+  for (final entry in sorted) {
+    if (entry.weightKg > 0) latestEntry = entry;
+  }
+  if (latestEntry != null) {
+    var total = 0.0;
+    DateTime? latestLiftDate;
+    for (final history in historiesByExerciseId.values) {
+      var best = 0.0;
+      for (final point in history) {
+        if (point.estimated1Rm > best) best = point.estimated1Rm;
+        if (point.estimated1Rm > 0 &&
+            (latestLiftDate == null || point.date.isAfter(latestLiftDate))) {
+          latestLiftDate = point.date;
+        }
+      }
+      total += best;
+    }
+    if (total > 0) {
+      final current = total / latestEntry.weightKg;
+      final lastPoint = points.isEmpty ? null : points.last;
+      final hasNewerLift =
+          latestLiftDate != null &&
+          (lastPoint == null || latestLiftDate.isAfter(lastPoint.date));
+      final scoreChanged =
+          lastPoint == null || (lastPoint.score - current).abs() > 1e-9;
+      if (hasNewerLift || scoreChanged) {
+        final pointDate =
+            latestLiftDate != null && latestLiftDate.isAfter(latestEntry.date)
+            ? latestLiftDate
+            : latestEntry.date;
+        if (lastPoint == null || pointDate.isAfter(lastPoint.date)) {
+          points.add(
+            StrengthScorePoint(
+              date: pointDate,
+              score: current,
+              totalKg: total,
+              bodyweightKg: latestEntry.weightKg,
+            ),
+          );
+        } else {
+          points[points.length - 1] = StrengthScorePoint(
+            date: lastPoint.date,
+            score: current,
+            totalKg: total,
+            bodyweightKg: latestEntry.weightKg,
+          );
+        }
+      }
+    }
+  }
   return points;
+}
+
+/// Current strength score from the latest positive bodyweight entry and the
+/// best estimated 1RM across all recorded lift history. This is the headline
+/// value shown alongside the trend series, so it stays current even when no
+/// new weigh-in was logged after a PR.
+double? currentStrengthScore({
+  required List<BodyweightEntry> entries,
+  required Map<int, List<ExerciseHistoryPoint>> historiesByExerciseId,
+}) {
+  BodyweightEntry? latest;
+  for (final entry in entries) {
+    if (entry.weightKg <= 0) continue;
+    if (latest == null || entry.date.isAfter(latest.date)) latest = entry;
+  }
+  if (latest == null) return null;
+  var total = 0.0;
+  for (final history in historiesByExerciseId.values) {
+    var best = 0.0;
+    for (final point in history) {
+      if (point.estimated1Rm > best) best = point.estimated1Rm;
+    }
+    total += best;
+  }
+  if (total <= 0) return null;
+  return total / latest.weightKg;
 }

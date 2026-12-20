@@ -17,17 +17,63 @@ const Map<int, List<int>> defaultRirRamps = {
 /// Return a valid ramp for [lengthWeeks].
 ///
 /// Invalid ramps fall back to the default table: empty, wrong length, a value
-/// outside 0..6, or a final value other than the deload RIR 4. The returned
-/// list is always a fresh copy.
-List<int> normalizeRirRamp(List<int> ramp, int lengthWeeks) {
+/// outside 0..6, or the deload week's entry other than the deload RIR 4. The
+/// returned list is always a fresh copy.
+List<int> normalizeRirRamp(List<int> ramp, int lengthWeeks, {int? deloadWeek}) {
   final length = lengthWeeks.clamp(4, 8).toInt();
-  final fallback = defaultRirRamps[length]!;
+  final deload = (deloadWeek ?? length).clamp(1, length).toInt();
+  final fallback = List<int>.from(defaultRirRamps[length]!);
+  if (deload != length) {
+    // Move the default planned deload to the configured week and fill the
+    // vacated final week with the preceding week's target.
+    fallback[deload - 1] = 4;
+    fallback[length - 1] = fallback[length - 2];
+  }
   final valid =
       ramp.length == length &&
       ramp.every((value) => value >= 0 && value <= 6) &&
-      ramp.last == 4;
-  if (!valid) return List<int>.from(fallback);
+      ramp[deload - 1] == 4;
+  if (!valid) return fallback;
   return List<int>.from(ramp);
+}
+
+/// Calendar-day arithmetic on the local wall clock (DST-safe).
+int wallClockDaysBetween(DateTime a, DateTime b) {
+  final ua = DateTime.utc(
+    a.year,
+    a.month,
+    a.day,
+    a.hour,
+    a.minute,
+    a.second,
+    a.millisecond,
+    a.microsecond,
+  );
+  final ub = DateTime.utc(
+    b.year,
+    b.month,
+    b.day,
+    b.hour,
+    b.minute,
+    b.second,
+    b.millisecond,
+    b.microsecond,
+  );
+  return ua.difference(ub).inDays;
+}
+
+/// Adds calendar days on the local wall clock without DST drift.
+DateTime wallClockAddDays(DateTime a, int days) {
+  return DateTime(
+    a.year,
+    a.month,
+    a.day + days,
+    a.hour,
+    a.minute,
+    a.second,
+    a.millisecond,
+    a.microsecond,
+  );
 }
 
 /// One calendar-based training block.
@@ -69,7 +115,10 @@ class TrainingBlock extends Equatable {
   bool get isPaused => pausedAt != null;
 
   int get scheduledDays => lengthWeeks * 7;
-  DateTime get scheduledEnd => startedAt.add(Duration(days: scheduledDays));
+  DateTime get scheduledEnd => wallClockAddDays(startedAt, scheduledDays);
+
+  /// Wall-clock start of [week] (1-based), used by calendar refresh timers.
+  DateTime weekBoundary(int week) => wallClockAddDays(startedAt, week * 7);
 
   /// The current week, clamped to 1..[lengthWeeks].
   int weekFor(DateTime now) {
@@ -78,7 +127,7 @@ class TrainingBlock extends Equatable {
       return (pausedWeek ?? 1).clamp(1, lengthWeeks).toInt();
     }
     if (now.isBefore(startedAt)) return 1;
-    final days = now.difference(startedAt).inDays;
+    final days = wallClockDaysBetween(now, startedAt);
     return (days ~/ 7 + 1).clamp(1, lengthWeeks).toInt();
   }
 
@@ -86,9 +135,10 @@ class TrainingBlock extends Equatable {
   int rirForWeek(int week) {
     final length = lengthWeeks.clamp(4, 8).toInt();
     final normalizedWeek = week.clamp(1, length).toInt();
-    if (normalizedWeek == deloadWeek.clamp(1, length).toInt()) return 4;
+    final deload = deloadWeek.clamp(1, length).toInt();
+    if (normalizedWeek == deload) return 4;
     final index = normalizedWeek - 1;
-    final ramp = normalizeRirRamp(rirRamp, length);
+    final ramp = normalizeRirRamp(rirRamp, length, deloadWeek: deload);
     return ramp[index].clamp(0, 6).toInt();
   }
 

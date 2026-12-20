@@ -6,11 +6,14 @@ import '../core/format.dart';
 import '../core/haptics.dart';
 import '../data/repository.dart';
 import '../domain/equipment.dart';
+import '../domain/exercise_motion.dart';
 import '../domain/exercise_profile.dart';
 import '../domain/models.dart';
 import '../state/providers.dart';
+import 'widgets/app_sheet.dart';
 import 'widgets/common.dart';
 import 'widgets/exercise_animation.dart';
+import 'widgets/plate_breakdown.dart';
 import 'widgets/tactile.dart';
 
 class ExerciseEditorScreen extends ConsumerStatefulWidget {
@@ -35,6 +38,7 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
 
   late EquipmentType _equipment;
   String? _profileKind;
+  String? _motionOverride;
   late String _metricType;
   bool _saving = false;
   String? _error;
@@ -62,6 +66,7 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
     _notes = TextEditingController(text: exercise?.notes ?? '');
     _equipment = exercise?.equipment ?? EquipmentType.barbell;
     _profileKind = exercise?.profileKind;
+    _motionOverride = exercise?.motionOverride;
     _metricType = exercise?.metricType ?? MetricType.loadReps;
     // The movement preview follows the typed name / muscle group so a new
     // exercise shows its figure as soon as it can be recognised.
@@ -71,6 +76,18 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
 
   void _onPreviewTextChanged() {
     if (mounted) setState(() {});
+  }
+
+  Future<void> _pickMotionTemplate() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final selected = await Navigator.of(context).push<String>(
+      _MotionTemplateSheet(selected: _motionOverride).asAppSheetRoute<String>(),
+    );
+    if (!mounted || selected == null) return;
+    Haptics.tap();
+    setState(() {
+      _motionOverride = selected == 'auto' ? null : selected;
+    });
   }
 
   @override
@@ -140,11 +157,9 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
       );
     }
 
-    if (_equipment == EquipmentType.bodyweight) {
+    if (_equipment == EquipmentType.bodyweight && value <= 0) {
       return Text(
-        value <= 0
-            ? 'Pure bodyweight — progression will add reps.'
-            : 'Bodyweight + ${formatWeight(value)} kg added.',
+        'Pure bodyweight — progression will add reps.',
         style: bodyStyle,
       );
     }
@@ -231,6 +246,21 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
         startingWeight <= 0) {
       return 'Dumbbell starting weight must be above 0 kg per hand, or blank.';
     }
+    if (startingWeight != null &&
+        startingWeight > 0 &&
+        _equipment == EquipmentType.dumbbell) {
+      final inventory =
+          ref.read(settingsProvider).value?.inventory ??
+          EquipmentInventory.defaultInventory;
+      if (_snapWeight(startingWeight, inventory) == null) {
+        final lightest = inventory.dumbbells.isEmpty
+            ? null
+            : inventory.dumbbells.first;
+        return lightest == null
+            ? 'No dumbbell sizes are configured; leave starting weight blank.'
+            : 'Enter at least your lightest pair (${formatWeight(lightest)} kg per hand), or blank.';
+      }
+    }
     return null;
   }
 
@@ -268,6 +298,7 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
       notes: notes.isEmpty ? null : notes,
       profileKind: _profileKind,
       metricType: _metricType,
+      motionOverride: _motionOverride,
     );
 
     try {
@@ -279,8 +310,8 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
         await repo.updateExercise(widget.exercise!.id, draft);
         id = widget.exercise!.id;
       }
-      ref.read(exerciseVersionProvider.notifier).bump();
       if (!mounted) return;
+      ref.read(exerciseVersionProvider.notifier).bump();
       Haptics.success();
       Navigator.of(context).pop(id);
     } catch (error) {
@@ -312,8 +343,8 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
       await ref
           .read(repositoryProvider)
           .setExerciseArchived(exercise.id, archived);
-      ref.read(exerciseVersionProvider.notifier).bump();
       if (!mounted) return;
+      ref.read(exerciseVersionProvider.notifier).bump();
       Navigator.of(context).pop(exercise.id);
     } catch (error) {
       if (!mounted) return;
@@ -336,8 +367,8 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
     if (!confirmed || !mounted) return;
     try {
       await ref.read(repositoryProvider).resetProgress(exercise.id);
-      ref.read(workoutVersionProvider.notifier).bump();
       if (!mounted) return;
+      ref.read(workoutVersionProvider.notifier).bump();
       showAppSnackBar(
         context,
         SnackBar(content: Text('${exercise.name} progression reset.')),
@@ -415,11 +446,94 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
         children: [
           if (editing || _name.text.trim().isNotEmpty) ...[
             const SectionHeader(title: 'Movement'),
-            ExerciseAnimation.preview(
-              name: _name.text,
-              equipment: _equipment,
-              muscleGroup: _muscleGroup.text,
-              height: 190,
+            Builder(
+              builder: (context) {
+                final kind = motionKindFor(
+                  name: _name.text,
+                  equipment: _equipment,
+                  muscleGroup: _muscleGroup.text,
+                  override: _motionOverride,
+                );
+                final muscle = _muscleGroup.text.trim();
+                final caption = [
+                  kind.isSideView ? 'Side view' : 'Front view',
+                  kind.label,
+                  if (muscle.isNotEmpty) muscle,
+                ].join(' · ');
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ExerciseAnimation.preview(
+                      name: _name.text,
+                      equipment: _equipment,
+                      muscleGroup: _muscleGroup.text,
+                      motionOverride: _motionOverride,
+                      height: 190,
+                    ),
+                    const SizedBox(height: 8),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Row(
+                        children: [
+                          Icon(
+                            PhosphorIconsRegular.eye,
+                            size: 14,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              caption,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        _motionOverride == null
+                            ? 'Detected from the name. Tap to pause, hold for '
+                                  '0.25× slow-mo, drag to scrub the rep.'
+                            : 'Custom template. Tap to pause, hold for 0.25× '
+                                  'slow-mo, drag to scrub the rep.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(48, 44),
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                        ),
+                        onPressed: _pickMotionTemplate,
+                        icon: const Icon(
+                          PhosphorIconsRegular.slidersHorizontal,
+                          size: 16,
+                        ),
+                        label: Text(
+                          _motionOverride == null
+                              ? 'Change template'
+                              : 'Template: ${kind.label}',
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ],
           const SectionHeader(title: 'Basics'),
@@ -678,6 +792,48 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
                   ),
                   const SizedBox(height: 10),
                   _buildStartingWeightHint(inventory),
+                  if (_equipment == EquipmentType.barbell) ...[
+                    Builder(
+                      builder: (context) {
+                        final value = _parseWeightText();
+                        if (value == null || value <= 0) {
+                          return const SizedBox.shrink();
+                        }
+                        final snapped = _snapWeight(value, inventory);
+                        if (snapped == null || snapped <= 0) {
+                          return const SizedBox.shrink();
+                        }
+                        final plates = inventory.barbellLadder.platesFor(
+                          snapped,
+                        );
+                        if (plates == null || plates.isEmpty) {
+                          return const SizedBox.shrink();
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              PlateStack(plates: plates, maxShown: 10),
+                              const SizedBox(height: 6),
+                              Text(
+                                '${plates.map(formatWeight).join(' + ')} kg '
+                                'per side',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.5,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -737,6 +893,104 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Full list of animation templates, in a sheet. Returns the chosen
+/// `ExerciseMotionKind` name, or `auto` to clear the override.
+class _MotionTemplateSheet extends StatelessWidget {
+  const _MotionTemplateSheet({required this.selected});
+
+  final String? selected;
+
+  Widget _chip(
+    BuildContext context, {
+    required String label,
+    required bool active,
+    required String value,
+  }) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
+      child: ChoiceChip(
+        label: Text(label),
+        selected: active,
+        onSelected: (_) {
+          Haptics.tap();
+          Navigator.of(context).pop(value);
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final kinds = ExerciseMotionKind.values;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Movement template',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(PhosphorIconsRegular.x),
+                ),
+              ],
+            ),
+            Text(
+              'The figure follows the exercise name by default. Pick a '
+              'template when the name is ambiguous.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.55,
+              ),
+              child: SingleChildScrollView(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _chip(
+                      context,
+                      label: 'Auto (detected)',
+                      active: selected == null,
+                      value: 'auto',
+                    ),
+                    for (final kind in kinds)
+                      _chip(
+                        context,
+                        label: kind.label,
+                        active: selected == kind.name,
+                        value: kind.name,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -20,6 +20,10 @@ class Exercises extends Table {
       text().withDefault(const Constant('load_reps'))();
   DateTimeColumn get progressionResetAt => dateTime().nullable()();
   TextColumn get notes => text().nullable()();
+
+  /// Explicit animation template (an `ExerciseMotionKind` name), or null to
+  /// infer the motion from the name and muscle group.
+  TextColumn get motionOverride => text().nullable()();
   BoolColumn get archived => boolean().withDefault(const Constant(false))();
 }
 
@@ -29,6 +33,11 @@ class Routines extends Table {
   TextColumn get name => text()();
   IntColumn get position => integer().withDefault(const Constant(0))();
   TextColumn get folder => text().nullable()();
+
+  /// Stable provenance for shipped templates (null for user-created routines).
+  /// Lets reset/upgrade target built-ins even if they were renamed, and leave
+  /// user routines with a colliding display name untouched.
+  TextColumn get templateKey => text().nullable()();
 
   /// Whether Today’s automatic rotation may pick this routine next.
   /// Excluded routines stay fully usable manually (play button, picker,
@@ -74,6 +83,9 @@ class TrainingBlocks extends Table {
 class WorkoutSessions extends Table {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get routineId => integer().nullable().references(Routines, #id)();
+
+  /// Routine name snapshot so deleting a routine keeps the name in history.
+  TextColumn get routineName => text().nullable()();
   IntColumn get blockId =>
       integer().nullable().references(TrainingBlocks, #id)();
   IntColumn get blockWeek => integer().nullable()();
@@ -189,7 +201,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration {
@@ -339,10 +351,30 @@ class AppDatabase extends _$AppDatabase {
             sessionExercises.routineExerciseId,
           );
         }
+        if (from < 13) {
+          await migrator.addColumn(routines, routines.templateKey);
+          await migrator.addColumn(
+            workoutSessions,
+            workoutSessions.routineName,
+          );
+          await customStatement('''
+            UPDATE workout_sessions
+            SET routine_name = (
+              SELECT name FROM routines
+              WHERE routines.id = workout_sessions.routine_id
+            )
+            WHERE routine_name IS NULL AND routine_id IS NOT NULL
+          ''');
+        }
+        if (from < 14) {
+          await migrator.addColumn(exercises, exercises.motionOverride);
+        }
       },
       beforeOpen: (details) async {
         await customStatement('PRAGMA foreign_keys = ON');
         await customStatement('PRAGMA journal_mode = WAL');
+        // WAL pairs with NORMAL: no fsync per transaction, still crash-safe.
+        await customStatement('PRAGMA synchronous = NORMAL');
       },
     );
   }

@@ -18,9 +18,11 @@ class ExerciseAnimation extends StatefulWidget {
     required this.exercise,
     this.height,
     this.showCue = true,
+    this.tempoScale = 1,
   }) : _previewName = null,
        _previewEquipment = null,
-       _previewMuscleGroup = null;
+       _previewMuscleGroup = null,
+       _previewMotionOverride = null;
 
   /// Live preview (e.g. in the editor while typing a name).
   const ExerciseAnimation.preview({
@@ -28,18 +30,25 @@ class ExerciseAnimation extends StatefulWidget {
     required String name,
     required EquipmentType equipment,
     String muscleGroup = '',
+    String? motionOverride,
     this.height,
     this.showCue = true,
+    this.tempoScale = 1,
   }) : exercise = null,
        _previewName = name,
        _previewEquipment = equipment,
-       _previewMuscleGroup = muscleGroup;
+       _previewMuscleGroup = muscleGroup,
+       _previewMotionOverride = motionOverride;
 
   final Exercise? exercise;
   final String? _previewName;
   final EquipmentType? _previewEquipment;
   final String? _previewMuscleGroup;
+  final String? _previewMotionOverride;
   final double? height;
+
+  /// Playback speed multiplier for the rep loop (1 = the per-motion tempo).
+  final double tempoScale;
 
   /// Whether to draw the one-line coaching cue under the figure. Callers
   /// that show the exercise's own notes hide the generic cue to avoid
@@ -51,22 +60,36 @@ class ExerciseAnimation extends StatefulWidget {
 }
 
 class _ExerciseAnimationState extends State<ExerciseAnimation>
-    with SingleTickerProviderStateMixin {
-  /// One direction of the rep; [AnimationController.repeat] with
-  /// `reverse: true` loops it forwards/backwards forever until paused.
-  /// Widget tests that `pumpAndSettle` on screens showing this figure
-  /// disable animations in their harness (see the affected test files).
-  static const Duration _oneWay = Duration(milliseconds: 1700);
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  /// One full rep cycle: controlled lowering (0→1), a brief pause at the
+  /// turnaround when prescribed, then a crisper lift back (1→0).
+  /// Widget tests that `pumpAndSettle` on screens showing this figure disable
+  /// animations in their harness (see the affected test files).
+  static const Duration _defaultCycle = Duration(milliseconds: 2800);
 
   late final AnimationController _controller;
   bool _playing = true;
   bool _started = false;
   bool _reduceMotion = false;
+  bool _slowMotion = false;
+  bool _resumeAfterScrub = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(vsync: this, duration: _oneWay);
+    WidgetsBinding.instance.addObserver(this);
+    _controller = AnimationController(vsync: this, duration: _defaultCycle);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_reduceMotion) return;
+    if (state == AppLifecycleState.resumed) {
+      if (_playing && !_controller.isAnimating) _controller.repeat();
+    } else if (_controller.isAnimating) {
+      // Stop ticking while the app is backgrounded; keep the pose.
+      _controller.stop();
+    }
   }
 
   @override
@@ -74,6 +97,7 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
     super.didChangeDependencies();
     final wasReduced = _reduceMotion;
     _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    _controller.duration = _currentDuration;
     if (_reduceMotion) {
       if (!wasReduced) {
         _controller.stop();
@@ -83,27 +107,48 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
     } else if (!_started) {
       _started = true;
       _playing = true;
-      _controller.repeat(reverse: true);
+      _controller.repeat();
     } else if (wasReduced) {
       // Motion was re-allowed mid-session: resume looping.
       _playing = true;
-      _controller.repeat(reverse: true);
+      _controller.repeat();
     }
+  }
+
+  Duration get _currentDuration {
+    final base = _cycleDurationFor(widget) * widget.tempoScale;
+    return _slowMotion ? base * 4 : base;
   }
 
   @override
   void didUpdateWidget(covariant ExerciseAnimation oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.tempoScale != widget.tempoScale) {
+      _controller.duration = _currentDuration;
+    }
+    // A parent rebuild (timer tick, stepper tap) with the same exercise must
+    // not re-run classification and variant matching.
+    final sameSource =
+        oldWidget.exercise?.id == widget.exercise?.id &&
+        oldWidget._previewName == widget._previewName &&
+        oldWidget._previewEquipment == widget._previewEquipment &&
+        oldWidget._previewMuscleGroup == widget._previewMuscleGroup &&
+        oldWidget._previewMotionOverride == widget._previewMotionOverride;
+    if (sameSource) return;
     // Restart only when what is drawn actually changes — typing a name
     // character by character must not pin the figure at its start pose.
-    if (_signatureFor(oldWidget) != _signatureFor(widget) && !_reduceMotion) {
-      _playing = true;
-      _controller.repeat(reverse: true);
+    if (_signatureFor(oldWidget) != _signatureFor(widget)) {
+      _controller.duration = _currentDuration;
+      if (!_reduceMotion) {
+        _playing = true;
+        _controller.repeat();
+      }
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
   }
@@ -115,17 +160,85 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
       setState(() => _playing = false);
     } else {
       setState(() => _playing = true);
-      _controller.repeat(reverse: true);
+      _controller.repeat();
     }
   }
 
-  static ({String name, EquipmentType equipment, String muscleGroup})
+  void _toggleSlowMotion() {
+    if (_reduceMotion) return;
+    setState(() => _slowMotion = !_slowMotion);
+    _controller.duration = _currentDuration;
+    if (_playing && !_reduceMotion) _controller.repeat();
+  }
+
+  void _scrubStart(DragStartDetails details) {
+    if (_reduceMotion) return;
+    _resumeAfterScrub = _controller.isAnimating;
+    _controller.stop();
+    if (_playing) setState(() => _playing = false);
+  }
+
+  void _scrubUpdate(DragUpdateDetails details) {
+    if (_reduceMotion) return;
+    final next = (_controller.value + details.delta.dx / 300).clamp(0.0, 1.0);
+    _controller.value = next;
+  }
+
+  void _scrubEnd(DragEndDetails details) {
+    if (_reduceMotion) return;
+    // Leaving the figure paused after a scrub lets the user study the pose;
+    // tapping plays it again. Resume automatically only for a tiny drag.
+    if (_resumeAfterScrub && details.velocity.pixelsPerSecond.dx.abs() < 20) {
+      setState(() => _playing = true);
+      _controller.repeat();
+    }
+  }
+
+  /// Per-motion cycle length: big compounds get a little more time, small
+  /// isolation work stays snappy, tempo variants breathe slower.
+  static Duration _cycleDurationFor(ExerciseAnimation widget) {
+    final (kind, _, variants) = _signatureFor(widget);
+    if (variants.pauseHold) return const Duration(milliseconds: 3300);
+    if (variants.slowLowering) return const Duration(milliseconds: 3500);
+    return switch (kind) {
+      ExerciseMotionKind.plank ||
+      ExerciseMotionKind.deadBug => const Duration(milliseconds: 3600),
+      ExerciseMotionKind.squat ||
+      ExerciseMotionKind.hinge ||
+      ExerciseMotionKind.hipThrust ||
+      ExerciseMotionKind.legPress ||
+      ExerciseMotionKind.lunge ||
+      ExerciseMotionKind.horizontalPush ||
+      ExerciseMotionKind.verticalPush ||
+      ExerciseMotionKind.horizontalPull ||
+      ExerciseMotionKind.verticalPull ||
+      ExerciseMotionKind.latPulldown ||
+      ExerciseMotionKind.dip ||
+      ExerciseMotionKind.pushUp ||
+      ExerciseMotionKind.stepUp ||
+      ExerciseMotionKind.singleLegSquat ||
+      ExerciseMotionKind.pikePushUp => const Duration(milliseconds: 2950),
+      ExerciseMotionKind.calfRaise ||
+      ExerciseMotionKind.crunch ||
+      ExerciseMotionKind.hangingRaise ||
+      ExerciseMotionKind.lyingLegRaise => const Duration(milliseconds: 2350),
+      _ => const Duration(milliseconds: 2600),
+    };
+  }
+
+  static ({
+    String name,
+    EquipmentType equipment,
+    String muscleGroup,
+    String? motionOverride,
+  })
   _sourceFor(ExerciseAnimation widget) {
     if (widget._previewName != null) {
       return (
         name: widget._previewName,
         equipment: widget._previewEquipment!,
         muscleGroup: widget._previewMuscleGroup ?? '',
+        motionOverride: widget._previewMotionOverride,
       );
     }
     final exercise = widget.exercise!;
@@ -133,14 +246,28 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
       name: exercise.name,
       equipment: exercise.equipment,
       muscleGroup: exercise.muscleGroup,
+      motionOverride: exercise.motionOverride,
     );
   }
 
-  ({String name, EquipmentType equipment, String muscleGroup}) get _source =>
-      _sourceFor(widget);
+  ({
+    String name,
+    EquipmentType equipment,
+    String muscleGroup,
+    String? motionOverride,
+  })
+  get _source => _sourceFor(widget);
+
+  static final RegExp _ringWord = RegExp(r'\brings?\b');
 
   static _Variants _variantsFor(
-    ({String name, EquipmentType equipment, String muscleGroup}) source,
+    ({
+      String name,
+      EquipmentType equipment,
+      String muscleGroup,
+      String? motionOverride,
+    })
+    source,
   ) {
     final lower = source.name.toLowerCase();
     return _Variants(
@@ -184,7 +311,7 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
       kelso: lower.contains('kelso'),
       spiderCurl: lower.contains('spider'),
       inclineCurl: lower.contains('incline') && lower.contains('curl'),
-      ringCurl: lower.contains('ring'),
+      ringCurl: _ringWord.hasMatch(lower),
       pelicanCurl: lower.contains('pelican'),
       bodyweightExtension:
           lower.contains('bodyweight') && lower.contains('extension'),
@@ -212,7 +339,7 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
       bracedCurl: lower.contains('braced'),
       frontCurl:
           lower.contains('ez-bar curl') || lower.contains('barbell curl'),
-      ringFly: lower.contains('ring') && lower.contains('fly'),
+      ringFly: _ringWord.hasMatch(lower) && lower.contains('fly'),
       bandHamstring: lower.contains('band') && lower.contains('hamstring'),
       bandLegExtension:
           lower.contains('band') && lower.contains('leg extension'),
@@ -227,6 +354,7 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
       concentrationCurl: lower.contains('concentration'),
       fortyFiveHyperextension:
           lower.contains('45') && lower.contains('hyperextension'),
+      meadows: lower.contains('meadows'),
     );
   }
 
@@ -239,32 +367,12 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
         name: source.name,
         equipment: source.equipment,
         muscleGroup: source.muscleGroup,
+        override: source.motionOverride,
       ),
       source.equipment,
       _variantsFor(source),
     );
   }
-
-  /// Controller value -> pose (0 = start, 1 = end of rep). With
-  /// `repeat(reverse: true)` the value itself ping-pongs 0→1→0.
-  /// Pause/tempo prescriptions reshape the curve: a pause holds at the
-  /// turnaround, a slow-lowering tempo skews time toward the eccentric.
-  double get _pose {
-    final v = _controller.value;
-    if (_currentVariants.pauseHold) {
-      // Smoothstep flattens both ends = a brief hold at the turnaround.
-      final s = v * v * (3 - 2 * v);
-      return Curves.easeInOut.transform(s);
-    }
-    if (_currentVariants.slowLowering) {
-      // Longer time spent travelling back (the lowering half).
-      final skewed = v < 0.5 ? v * 0.65 : 0.325 + (v - 0.5) * 1.35;
-      return Curves.easeInOut.transform(skewed.clamp(0.0, 1.0));
-    }
-    return Curves.easeInOut.transform(v);
-  }
-
-  _Variants _currentVariants = const _Variants();
 
   @override
   Widget build(BuildContext context) {
@@ -276,9 +384,9 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
       name: source.name,
       equipment: source.equipment,
       muscleGroup: source.muscleGroup,
+      override: source.motionOverride,
     );
     final variants = _variantsFor(source);
-    _currentVariants = variants;
     final palette = _FigurePalette.of(theme);
     assert(widget.height == null || widget.height! > 0);
     // A caller-supplied height caps the stage (centered); otherwise the
@@ -288,20 +396,31 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
         : widget.height! * (340 / 230);
     final stage = AspectRatio(
       aspectRatio: 340 / 230,
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          final t = _pose;
-          return CustomPaint(
+      child: AnimatedSwitcher(
+        duration: _reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 240),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        child: RepaintBoundary(
+          key: ValueKey(
+            '${kind.name}-${source.equipment.name}-${variants.hashCode}',
+          ),
+          child: CustomPaint(
             painter: _ExerciseMotionPainter(
               kind: kind,
               equipment: source.equipment,
               variants: variants,
-              t: t,
               palette: palette,
+              animation: _controller,
+              reduceMotion: _reduceMotion,
+              blueprint: !_playing || _reduceMotion,
+              targetLabel: source.muscleGroup,
+              slowMotion: _slowMotion,
             ),
-          );
-        },
+            child: const SizedBox.expand(),
+          ),
+        ),
       ),
     );
 
@@ -316,6 +435,10 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _reduceMotion ? null : _toggle,
+          onLongPress: _reduceMotion ? null : _toggleSlowMotion,
+          onHorizontalDragStart: _reduceMotion ? null : _scrubStart,
+          onHorizontalDragUpdate: _reduceMotion ? null : _scrubUpdate,
+          onHorizontalDragEnd: _reduceMotion ? null : _scrubEnd,
           child: Container(
             decoration: BoxDecoration(
               color: scheme.surfaceContainerLowest,
@@ -344,12 +467,17 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
                     child: Row(
                       children: [
                         if (!_reduceMotion) ...[
-                          Icon(
-                            _playing
-                                ? Icons.pause_circle_outline
-                                : Icons.play_circle_outline,
-                            size: 16,
-                            color: scheme.onSurfaceVariant,
+                          AnimatedScale(
+                            scale: _playing ? 1 : 0.88,
+                            duration: const Duration(milliseconds: 160),
+                            curve: Curves.easeOutCubic,
+                            child: Icon(
+                              _playing
+                                  ? Icons.pause_circle_outline
+                                  : Icons.play_circle_outline,
+                              size: 16,
+                              color: scheme.onSurfaceVariant,
+                            ),
                           ),
                           const SizedBox(width: 6),
                         ],
@@ -364,6 +492,26 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
                             ),
                           ),
                         ),
+                        if (_slowMotion && !_reduceMotion) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: scheme.surfaceContainerHigh,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              '0.25×',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: scheme.onSurface,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -437,6 +585,7 @@ class _Variants {
     this.reverseGrip = false,
     this.concentrationCurl = false,
     this.fortyFiveHyperextension = false,
+    this.meadows = false,
   });
 
   final bool incline;
@@ -497,6 +646,7 @@ class _Variants {
   final bool reverseGrip;
   final bool concentrationCurl;
   final bool fortyFiveHyperextension;
+  final bool meadows;
 
   @override
   bool operator ==(Object other) =>
@@ -558,7 +708,8 @@ class _Variants {
       other.tBarRow == tBarRow &&
       other.reverseGrip == reverseGrip &&
       other.concentrationCurl == concentrationCurl &&
-      other.fortyFiveHyperextension == fortyFiveHyperextension;
+      other.fortyFiveHyperextension == fortyFiveHyperextension &&
+      other.meadows == meadows;
 
   @override
   int get hashCode => Object.hashAll([
@@ -620,6 +771,7 @@ class _Variants {
     reverseGrip,
     concentrationCurl,
     fortyFiveHyperextension,
+    meadows,
   ]);
 }
 
@@ -635,39 +787,80 @@ class _FigurePalette {
     required this.bench,
     required this.line,
     required this.primary,
+    required this.stretch,
+    required this.shadow,
+    required this.plateRed,
+    required this.plateBlue,
+    required this.plateGreen,
   });
 
   factory _FigurePalette.of(ThemeData theme) {
     final scheme = theme.colorScheme;
-    // Thick-stick figure: one flat body colour (the theme ink), muted
-    // equipment, primary green reserved for the target muscle.
+    // Two-tone athletic figure: bright limbs, a cooler shirt, dark shorts,
+    // hair cap, dark shoes with a signal-orange sole. Equipment stays muted
+    // except for the plate colours borrowed from the plate calculator.
     if (theme.brightness == Brightness.dark) {
       const body = Color(0xFFF3F5F8);
       return _FigurePalette(
         body: body,
         ghost: body.withValues(alpha: 0.3),
-        shirt: body,
-        shorts: body,
-        hair: body,
-        shoe: body,
+        shirt: const Color(0xFFD6DFEC),
+        shorts: const Color(0xFF66738A),
+        hair: const Color(0xFF9BA7BC),
+        shoe: const Color(0xFFB8C3D4),
         equipment: const Color(0xFF9BA7BC),
         bench: const Color(0xFF46536B),
         line: scheme.outlineVariant,
         primary: scheme.primary,
+        stretch: scheme.tertiary,
+        shadow: const Color(0x47000000),
+        plateRed: const Color(0xFFE24A4A),
+        plateBlue: const Color(0xFF3E7BFA),
+        plateGreen: const Color(0xFF2FA36B),
       );
     }
     const body = Color(0xFF0D1015);
     return _FigurePalette(
       body: body,
       ghost: body.withValues(alpha: 0.28),
-      shirt: body,
-      shorts: body,
-      hair: body,
-      shoe: body,
+      shirt: const Color(0xFF2B303B),
+      shorts: const Color(0xFF5A6270),
+      hair: const Color(0xFF3A404C),
+      shoe: const Color(0xFF1B1E25),
       equipment: const Color(0xFF5A6270),
       bench: const Color(0xFF8A93A3),
       line: scheme.outlineVariant,
       primary: scheme.primary,
+      stretch: scheme.tertiary,
+      shadow: const Color(0x1F000000),
+      plateRed: const Color(0xFFD64545),
+      plateBlue: const Color(0xFF3569D6),
+      plateGreen: const Color(0xFF2A8C5C),
+    );
+  }
+
+  /// Faded copy used for motion trails and blueprint poses. [strength] scales
+  /// the whole ghost from invisible (0) to the normal faint frame (1).
+  _FigurePalette ghostFrame({double strength = 1}) {
+    final s = strength.clamp(0.0, 1.0).toDouble();
+    Color fade(Color color, double alpha) =>
+        color.withValues(alpha: (alpha * s).clamp(0.0, 1.0).toDouble());
+    return _FigurePalette(
+      body: fade(body, 0.16),
+      ghost: fade(body, 0.06),
+      shirt: fade(shirt, 0.16),
+      shorts: fade(shorts, 0.16),
+      hair: fade(hair, 0.16),
+      shoe: fade(shoe, 0.16),
+      equipment: fade(equipment, 0.16),
+      bench: fade(bench, 0.06),
+      line: fade(line, 0),
+      primary: fade(primary, 0.16),
+      stretch: fade(stretch, 0.16),
+      shadow: fade(shadow, 0),
+      plateRed: fade(plateRed, 0.16),
+      plateBlue: fade(plateBlue, 0.16),
+      plateGreen: fade(plateGreen, 0.16),
     );
   }
 
@@ -681,6 +874,195 @@ class _FigurePalette {
   final Color bench;
   final Color line;
   final Color primary;
+  final Color stretch;
+  final Color shadow;
+  final Color plateRed;
+  final Color plateBlue;
+  final Color plateGreen;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _FigurePalette &&
+      other.body == body &&
+      other.ghost == ghost &&
+      other.shirt == shirt &&
+      other.shorts == shorts &&
+      other.hair == hair &&
+      other.shoe == shoe &&
+      other.equipment == equipment &&
+      other.bench == bench &&
+      other.line == line &&
+      other.primary == primary &&
+      other.stretch == stretch &&
+      other.shadow == shadow &&
+      other.plateRed == plateRed &&
+      other.plateBlue == plateBlue &&
+      other.plateGreen == plateGreen;
+
+  @override
+  int get hashCode => Object.hashAll([
+    body,
+    ghost,
+    shirt,
+    shorts,
+    hair,
+    shoe,
+    equipment,
+    bench,
+    line,
+    primary,
+    stretch,
+    shadow,
+    plateRed,
+    plateBlue,
+    plateGreen,
+  ]);
+}
+
+enum _TempoPhase { lower, rest, lift }
+
+class _Camera {
+  const _Camera({required this.centerX, required this.scale});
+
+  final double centerX;
+  final double scale;
+}
+
+/// Dry-run canvas that tracks the union of everything a pose draws, used to
+/// compute the auto-framing camera once per motion signature.
+class _BoundsCanvas implements Canvas {
+  Rect? _bounds;
+  Rect? get bounds => _bounds;
+  final List<Matrix4> _stack = <Matrix4>[];
+  Matrix4 _transform = Matrix4.identity();
+
+  void _add(Rect rect) {
+    final corners = [
+      MatrixUtils.transformPoint(_transform, rect.topLeft),
+      MatrixUtils.transformPoint(_transform, rect.topRight),
+      MatrixUtils.transformPoint(_transform, rect.bottomLeft),
+      MatrixUtils.transformPoint(_transform, rect.bottomRight),
+    ];
+    var minX = corners.first.dx;
+    var maxX = corners.first.dx;
+    var minY = corners.first.dy;
+    var maxY = corners.first.dy;
+    for (final point in corners.skip(1)) {
+      minX = math.min(minX, point.dx);
+      maxX = math.max(maxX, point.dx);
+      minY = math.min(minY, point.dy);
+      maxY = math.max(maxY, point.dy);
+    }
+    final next = Rect.fromLTRB(minX, minY, maxX, maxY);
+    _bounds = _bounds == null ? next : _bounds!.expandToInclude(next);
+  }
+
+  void _addPoint(Offset point) {
+    final transformed = MatrixUtils.transformPoint(_transform, point);
+    final next = Rect.fromPoints(transformed, transformed);
+    _bounds = _bounds == null ? next : _bounds!.expandToInclude(next);
+  }
+
+  @override
+  void save() => _stack.add(_transform.clone());
+
+  @override
+  void restore() {
+    if (_stack.isNotEmpty) _transform = _stack.removeLast();
+  }
+
+  @override
+  void translate(double dx, double dy) {
+    _transform.multiply(Matrix4.translationValues(dx, dy, 0));
+  }
+
+  @override
+  void scale(double sx, [double? sy]) {
+    _transform.multiply(Matrix4.diagonal3Values(sx, sy ?? sx, 1));
+  }
+
+  @override
+  void rotate(double radians) {
+    _transform.multiply(Matrix4.rotationZ(radians));
+  }
+
+  @override
+  void drawLine(Offset p1, Offset p2, Paint paint) {
+    _addPoint(p1);
+    _addPoint(p2);
+  }
+
+  @override
+  void drawCircle(Offset c, double radius, Paint paint) {
+    _add(Rect.fromCircle(center: c, radius: radius));
+  }
+
+  @override
+  void drawRect(Rect rect, Paint paint) => _add(rect);
+
+  @override
+  void drawRRect(RRect rrect, Paint paint) => _add(rrect.outerRect);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+/// Tempo mapping shared by the widget, the painter and the phase bar.
+class _Tempo {
+  const _Tempo._();
+
+  static ({double lower, double bottomHold, double lift, double topHold})
+  splits(_Variants variants) {
+    final pause = variants.pauseHold;
+    final lower = variants.slowLowering ? 0.62 : (pause ? 0.38 : 0.54);
+    final bottomHold = pause ? 0.10 : 0.0;
+    final topHold = pause ? 0.10 : 0.0;
+    final lift = 1.0 - lower - bottomHold - topHold;
+    return (lower: lower, bottomHold: bottomHold, lift: lift, topHold: topHold);
+  }
+
+  /// Normalized cycle phase (0..1) -> rep pose (0 = start, 1 = end).
+  static double poseAt(double v, _Variants variants) {
+    final s = splits(variants);
+    if (v <= s.lower) {
+      final x = (v / s.lower).clamp(0.0, 1.0);
+      // Controlled eccentric: smooth acceleration into a soft turnaround.
+      return const Cubic(0.42, 0.0, 0.58, 1.0).transform(x);
+    }
+    if (v <= s.lower + s.bottomHold) return 1.0;
+    if (v <= s.lower + s.bottomHold + s.lift) {
+      final x = ((v - s.lower - s.bottomHold) / s.lift).clamp(0.0, 1.0);
+      // Two-stage concentric: slow break from the bottom, faster middle,
+      // deceleration into lockout (sticking-point feel).
+      final breakX = const Cubic(
+        0.25,
+        0.0,
+        0.45,
+        0.6,
+      ).transform((x / 0.38).clamp(0.0, 1.0));
+      final drive = const Cubic(0.15, 0.75, 0.25, 1.0).transform(x);
+      final eased = x < 0.38 ? breakX * 0.42 : 0.42 + drive * 0.58;
+      return 1.0 - eased.clamp(0.0, 1.0);
+    }
+    return 0.0;
+  }
+
+  /// How hard the target muscle is contracting at this cycle phase: peaks
+  /// during the concentric lift, rests near zero during the lowering.
+  static double contraction(double phase, _Variants variants) {
+    final s = splits(variants);
+    final v = phase.clamp(0.0, 1.0).toDouble();
+    final liftStart = s.lower + s.bottomHold;
+    if (v > liftStart && v < liftStart + s.lift) {
+      final x = (v - liftStart) / s.lift;
+      return math.sin(x * math.pi).clamp(0.0, 1.0);
+    }
+    if (v <= s.lower && s.lower > 0) {
+      // Slight stretch signal while lengthening under load.
+      return -0.35 * math.sin((v / s.lower) * math.pi);
+    }
+    return 0.0;
+  }
 }
 
 class _ExerciseMotionPainter extends CustomPainter {
@@ -688,29 +1070,62 @@ class _ExerciseMotionPainter extends CustomPainter {
     required this.kind,
     required this.equipment,
     required this.variants,
-    required this.t,
-    required this.palette,
-  });
+    required this.animation,
+    required this.reduceMotion,
+    required this.blueprint,
+    required this.targetLabel,
+    required this.slowMotion,
+    required _FigurePalette palette,
+  }) : _basePalette = palette,
+       _palette = palette,
+       super(repaint: animation);
 
   final ExerciseMotionKind kind;
   final EquipmentType equipment;
   final _Variants variants;
-  final double t;
-  final _FigurePalette palette;
+  final Animation<double> animation;
+  final bool reduceMotion;
+  final bool blueprint;
+  final String targetLabel;
+  final bool slowMotion;
+  final _FigurePalette _basePalette;
+  _FigurePalette _palette;
+  _FigurePalette get palette => _palette;
 
   late Canvas _c;
   static const double _w = 340;
   static const double _h = 230;
   static const double _floorY = 204;
+  static final Map<String, _Camera> _cameraCache = <String, _Camera>{};
+  static final Map<String, Shader> _glowCache = <String, Shader>{};
+  static final Map<String, TextPainter> _textCache = <String, TextPainter>{};
 
-  double get p => t;
+  double _p = 0;
+  double get p => _p;
+  double _phase = 0;
   double _lerp(double a, double b, double x) => a + (b - a) * x;
   Offset _lp(Offset a, Offset b, double x) => Offset.lerp(a, b, x)!;
   Offset _pt(double x, double y) => Offset(x, y);
 
+  double _liftForKind() => switch (kind) {
+    ExerciseMotionKind.crunch => -16.0,
+    ExerciseMotionKind.deadBug => -20.0,
+    ExerciseMotionKind.lyingLegRaise => -18.0,
+    ExerciseMotionKind.plank => -12.0,
+    ExerciseMotionKind.nordicCurl => -8.0,
+    ExerciseMotionKind.hyperextension => -10.0,
+    ExerciseMotionKind.legCurl => variants.seated ? 0.0 : -12.0,
+    ExerciseMotionKind.pullover => variants.bandPullover ? 0.0 : -12.0,
+    ExerciseMotionKind.hipThrust => -4.0,
+    _ => 0.0,
+  };
+
   @override
   void paint(Canvas canvas, Size size) {
     _c = canvas;
+    _phase = reduceMotion ? 0.5 : animation.value.clamp(0.0, 1.0).toDouble();
+    _p = _Tempo.poseAt(_phase, variants);
+    _palette = _basePalette;
     canvas.save();
     // Uniform scale + centering so tight constraints can never distort
     // stroke widths into ellipses.
@@ -720,27 +1135,130 @@ class _ExerciseMotionPainter extends CustomPainter {
       (size.height - _h * scale) / 2,
     );
     canvas.scale(scale);
+    // Soft spotlight behind the figure gives the stage depth and breathes
+    // gently with the rep.
+    final breath = math.sin(_p * math.pi);
+    final glowCenter = _pt(_w / 2, 116);
+    // Quantized shader cache: the spotlight alpha breathes with the rep, so
+    // round it into steps instead of building a new shader every frame.
+    final glowStep = (breath * 12).round();
+    final glowKey = '${palette.primary.toARGB32()}-$glowStep';
+    final glowShader = _glowCache.putIfAbsent(
+      glowKey,
+      () => RadialGradient(
+        colors: [
+          palette.primary.withValues(alpha: 0.05 + 0.03 * glowStep / 12),
+          palette.primary.withValues(alpha: 0.0),
+        ],
+      ).createShader(Rect.fromCircle(center: glowCenter, radius: 168)),
+    );
+    _c.drawCircle(glowCenter, 168, Paint()..shader = glowShader);
     // Lying/core poses live in the bottom of the stage; lift the whole
     // scene (floor included) so they fill the frame like standing poses.
-    final dy = switch (kind) {
-      ExerciseMotionKind.crunch => -16.0,
-      ExerciseMotionKind.deadBug => -20.0,
-      ExerciseMotionKind.lyingLegRaise => -18.0,
-      ExerciseMotionKind.plank => -12.0,
-      ExerciseMotionKind.nordicCurl => -8.0,
-      ExerciseMotionKind.hyperextension => -10.0,
-      ExerciseMotionKind.legCurl => variants.seated ? 0.0 : -12.0,
-      ExerciseMotionKind.pullover => variants.bandPullover ? 0.0 : -12.0,
-      ExerciseMotionKind.hipThrust => -4.0,
-      _ => 0.0,
-    };
+    final dy = _liftForKind();
+    canvas.save();
     canvas.translate(0, dy);
     _floor();
-    // Soft ground shadow grounds the figure on the floor line.
+    // Soft ground shadow grounds the figure; it tightens slightly through the
+    // rep so the motion reads against the floor.
     canvas.drawOval(
-      Rect.fromCenter(center: _pt(172, _floorY + 5), width: 160, height: 11),
-      Paint()..color = const Color(0xFF000000).withValues(alpha: 0.09),
+      Rect.fromCenter(
+        center: _pt(172, _floorY + 5),
+        width: 160 - 10 * breath,
+        height: 11 - 1.5 * breath,
+      ),
+      Paint()
+        ..color = const Color(
+          0xFF000000,
+        ).withValues(alpha: 0.09 + 0.025 * breath),
     );
+    final camera = _cameraFor();
+    canvas.save();
+    // Auto-framing camera: zoom about the floor line so feet stay planted
+    // while the figure fills the stage width and height.
+    canvas.translate(_w / 2, _floorY);
+    canvas.scale(camera.scale);
+    canvas.translate(-camera.centerX, -_floorY);
+    if (blueprint) {
+      // Textbook blueprint: faint start and end outlines behind the pose.
+      _drawGhostAt(0.0, 0.8);
+      _drawGhostAt(1.0, 0.8);
+    } else if (!reduceMotion) {
+      // Velocity-aware trail: only moving poses leave a smear; holds and
+      // turnarounds draw none.
+      const dt = 0.035;
+      final previous = _Tempo.poseAt((_phase - dt + 1.0) % 1.0, variants);
+      final speed = (_p - previous).abs();
+      final strength = (speed / 0.055).clamp(0.0, 1.0).toDouble();
+      if (strength > 0.06) {
+        _drawGhostAt((_phase - dt + 1.0) % 1.0, 0.9 * strength);
+        _drawGhostAt((_phase - 2 * dt + 1.0) % 1.0, 0.45 * strength);
+      }
+    }
+    _drawPose();
+    canvas.restore(); // camera
+    canvas.restore(); // dy
+    _tempoBar();
+    _stageChrome();
+    canvas.restore(); // stage
+  }
+
+  void _drawGhostAt(double phaseValue, double strength) {
+    if (strength <= 0.01) return;
+    final savedP = _p;
+    final savedPalette = _palette;
+    _palette = _basePalette.ghostFrame(strength: strength);
+    _p = _Tempo.poseAt(phaseValue, variants);
+    _drawPose();
+    _p = savedP;
+    _palette = savedPalette;
+  }
+
+  _Camera _cameraFor() {
+    final key = '${kind.name}-${equipment.name}-${variants.hashCode}';
+    final cached = _cameraCache[key];
+    if (cached != null) return cached;
+    final tracker = _BoundsCanvas();
+    final savedC = _c;
+    final savedP = _p;
+    final savedPhase = _phase;
+    final savedPalette = _palette;
+    _c = tracker;
+    _palette = _basePalette;
+    for (final sample in const [0.0, 0.25, 0.5, 0.75, 1.0]) {
+      _p = sample;
+      _phase = sample * 0.5;
+      _drawPose();
+    }
+    _c = savedC;
+    _p = savedP;
+    _phase = savedPhase;
+    _palette = savedPalette;
+    final bounds = tracker.bounds;
+    if (bounds == null || bounds.width <= 0 || bounds.height <= 0) {
+      const fallback = _Camera(centerX: _w / 2, scale: 1);
+      _cameraCache[key] = fallback;
+      return fallback;
+    }
+    // Stroke widths and joint radii are not part of geometric bounds; pad
+    // so the camera never crops a limb or plate at the stage edge.
+    final padded = bounds.inflate(11);
+    const padX = 16.0;
+    const topMargin = 8.0;
+    final dy = _liftForKind();
+    final availW = _w - padX * 2;
+    final availH = _floorY - (topMargin - dy);
+    final heightAboveFloor = math.max(1.0, _floorY - padded.top);
+    final scaleH = availH / heightAboveFloor;
+    final scaleW = availW / padded.width;
+    final zoom = math.min(scaleH, scaleW).clamp(0.85, 1.36).toDouble();
+    final centerX = padded.center.dx.clamp(40.0, _w - 40.0).toDouble();
+    final camera = _Camera(centerX: centerX, scale: zoom);
+    _cameraCache[key] = camera;
+    return camera;
+  }
+
+  void _drawPose() {
     switch (kind) {
       case ExerciseMotionKind.squat:
         _squat();
@@ -819,25 +1337,147 @@ class _ExerciseMotionPainter extends CustomPainter {
       case ExerciseMotionKind.generic:
         _generic();
     }
-    canvas.restore();
+  }
+
+  /// Two-part tempo bar under the floor: eccentric (lowering) on the left,
+  /// pause in the middle when prescribed, concentric (lift) on the right.
+  /// The current phase fills bright and a playhead tracks the cycle.
+  void _tempoBar() {
+    final left = 70.0;
+    final right = _w - 70;
+    final width = right - left;
+    final y = 215.0;
+    final splits = _Tempo.splits(variants);
+    final lowerEnd = left + width * splits.lower;
+    final holdEnd = lowerEnd + width * splits.bottomHold;
+    final phaseClamped = _phase.clamp(0.0, 1.0).toDouble();
+    final headX = left + width * phaseClamped;
+    final active = blueprint || reduceMotion ? _TempoPhase.rest : _phaseKind();
+
+    final track = Paint()
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    // Eccentric segment.
+    track.color = active == _TempoPhase.lower
+        ? palette.primary
+        : palette.line.withValues(alpha: 0.8);
+    _c.drawLine(_pt(left, y), _pt(lowerEnd, y), track);
+    // Bottom pause (only when prescribed).
+    if (splits.bottomHold > 0) {
+      track.color = palette.line.withValues(alpha: 0.55);
+      _c.drawLine(_pt(lowerEnd + 2, y), _pt(holdEnd - 2, y), track);
+    }
+    // Concentric segment.
+    track.color = active == _TempoPhase.lift
+        ? palette.primary
+        : palette.line.withValues(alpha: 0.8);
+    _c.drawLine(_pt(holdEnd, y), _pt(right, y), track);
+    // Progress fill over the travelled portion.
+    final fill = Paint()
+      ..color = palette.primary.withValues(alpha: 0.9)
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    _c.drawLine(_pt(left, y), _pt(headX, y), fill);
+    _c.drawCircle(_pt(headX, y), 3.4, Paint()..color = palette.primary);
+
+    final labelStyle = TextStyle(
+      fontFamily: 'JetBrainsMono',
+      fontSize: 8.2,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 0.7,
+      color: palette.line.withValues(alpha: 0.95),
+    );
+    _paintText(
+      'LOWER',
+      Offset(left, y + 5),
+      labelStyle.copyWith(
+        color: active == _TempoPhase.lower ? palette.primary : labelStyle.color,
+      ),
+    );
+    _paintText(
+      'LIFT',
+      Offset(right, y + 5),
+      labelStyle.copyWith(
+        color: active == _TempoPhase.lift ? palette.primary : labelStyle.color,
+      ),
+      rightAlign: true,
+    );
+  }
+
+  _TempoPhase _phaseKind() {
+    final s = _Tempo.splits(variants);
+    if (_phase <= s.lower) return _TempoPhase.lower;
+    if (_phase <= s.lower + s.bottomHold) return _TempoPhase.rest;
+    if (_phase <= s.lower + s.bottomHold + s.lift) return _TempoPhase.lift;
+    return _TempoPhase.rest;
+  }
+
+  /// Small stage annotations: view label top-left, target muscle top-right,
+  /// and a slow-motion badge when active.
+  void _stageChrome() {
+    final viewLabel = kind.isSideView ? 'SIDE VIEW' : 'FRONT VIEW';
+    final chromeStyle = TextStyle(
+      fontFamily: 'JetBrainsMono',
+      fontSize: 9,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 0.9,
+      color: palette.line.withValues(alpha: 0.95),
+    );
+    _paintText(viewLabel, const Offset(14, 11), chromeStyle);
+    if (slowMotion && !reduceMotion) {
+      _paintText(
+        '0.25×',
+        const Offset(14, 23),
+        chromeStyle.copyWith(color: palette.primary),
+      );
+    }
+    final target = targetLabel.trim().toUpperCase();
+    if (target.isNotEmpty) {
+      _paintText(
+        'TARGET · $target',
+        Offset(_w - 14, 11),
+        chromeStyle.copyWith(color: palette.primary.withValues(alpha: 0.9)),
+        rightAlign: true,
+        maxWidth: 170,
+      );
+    }
+  }
+
+  void _paintText(
+    String text,
+    Offset anchor,
+    TextStyle style, {
+    bool rightAlign = false,
+    double maxWidth = 160,
+  }) {
+    // Text layout is one of the most expensive canvas operations and these
+    // labels repeat every frame, so reuse laid-out painters.
+    final key = '${style.hashCode}|$maxWidth|$text';
+    var painter = _textCache[key];
+    if (painter == null) {
+      painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+        ellipsis: '…',
+      )..layout(maxWidth: maxWidth);
+      if (_textCache.length >= 64) _textCache.clear();
+      _textCache[key] = painter;
+    }
+    final dx = rightAlign ? anchor.dx - painter.width : anchor.dx;
+    painter.paint(_c, Offset(dx, anchor.dy));
   }
 
   @override
   bool shouldRepaint(covariant _ExerciseMotionPainter old) {
     return old.kind != kind ||
         old.equipment != equipment ||
-        old.t != t ||
         old.variants != variants ||
-        old.palette.body != palette.body ||
-        old.palette.ghost != palette.ghost ||
-        old.palette.shirt != palette.shirt ||
-        old.palette.shorts != palette.shorts ||
-        old.palette.hair != palette.hair ||
-        old.palette.shoe != palette.shoe ||
-        old.palette.equipment != palette.equipment ||
-        old.palette.bench != palette.bench ||
-        old.palette.line != palette.line ||
-        old.palette.primary != palette.primary;
+        old.reduceMotion != reduceMotion ||
+        old.blueprint != blueprint ||
+        old.slowMotion != slowMotion ||
+        old.targetLabel != targetLabel ||
+        old._basePalette != _basePalette;
   }
 
   // ---------------------------------------------------------------- helpers
@@ -854,6 +1494,22 @@ class _ExerciseMotionPainter extends CustomPainter {
     }
   }
 
+  /// Target-muscle overlay colour: saturates during the concentric lift and
+  /// cools to the stretch tint while lengthening under load.
+  Color _target(double alpha) {
+    final contraction = _Tempo.contraction(_phase, variants);
+    final base = contraction < 0
+        ? Color.lerp(palette.primary, palette.stretch, 0.45)!
+        : palette.primary;
+    final intensity = contraction >= 0
+        ? 0.5 + 0.5 * contraction
+        : 0.5 + 0.22 * contraction;
+    final ghostFade = palette.primary.a;
+    return base.withValues(
+      alpha: (alpha * intensity * ghostFade).clamp(0.0, 1.0).toDouble(),
+    );
+  }
+
   void _capsule(Offset a, Offset b, double width, Color color) {
     final paint = Paint()
       ..color = color
@@ -861,6 +1517,17 @@ class _ExerciseMotionPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
     _c.drawLine(a, b, paint);
+  }
+
+  /// Soft drop shadow under a body capsule for depth.
+  void _shadowCapsule(Offset a, Offset b, double width) {
+    final shadow = Paint()
+      ..color = palette.shadow
+      ..strokeWidth = width + 1.5
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    const offset = Offset(0, 2.4);
+    _c.drawLine(a + offset, b + offset, shadow);
   }
 
   /// Thick stick limb: one flat capsule, optional target-muscle overlay.
@@ -875,13 +1542,14 @@ class _ExerciseMotionPainter extends CustomPainter {
     double targetWidth = 0.62,
   }) {
     final base = color ?? palette.body;
+    if (base == palette.body) _shadowCapsule(a, b, width);
     _capsule(a, b, width, base);
     if (target) {
       _capsule(
         _lp(a, b, targetFrom),
         _lp(a, b, targetTo),
         width * targetWidth,
-        palette.primary.withValues(alpha: 0.92),
+        _target(0.92),
       );
     }
   }
@@ -891,6 +1559,11 @@ class _ExerciseMotionPainter extends CustomPainter {
   }
 
   void _head(Offset center, {double r = 13, bool side = false}) {
+    _c.drawCircle(
+      center + const Offset(0, 2.2),
+      r + 0.4,
+      Paint()..color = palette.shadow,
+    );
     _c.drawCircle(center, r, Paint()..color = palette.body);
   }
 
@@ -911,6 +1584,7 @@ class _ExerciseMotionPainter extends CustomPainter {
   }
 
   void _bench(Offset a, Offset b, {double thickness = 10}) {
+    _shadowCapsule(a, b, thickness + 4);
     _capsule(a, b, thickness + 4, palette.bench.withValues(alpha: 0.85));
     final legPaint = Paint()..color = palette.bench;
     // Each leg hangs from its own end of the (possibly angled) bench.
@@ -931,20 +1605,27 @@ class _ExerciseMotionPainter extends CustomPainter {
     _c.drawLine(_pt(cx - half, cy), _pt(cx + half, cy), paint);
     for (final s in [-1.0, 1.0]) {
       final x = cx + s * half;
-      _rrect(_pt(x - 6, cy - 24), const Size(12, 48), 5, palette.equipment);
+      // Colour-coded plates match the plate calculator: red 10s inside,
+      // blue 5s outside, with a grey sleeve hub.
+      _rrect(_pt(x - 6, cy - 24), const Size(12, 48), 5, palette.plateRed);
       _rrect(
         _pt(x + s * -16 - 5, cy - 17),
         const Size(10, 34),
         4,
-        palette.equipment.withValues(alpha: 0.65),
+        palette.plateBlue,
+      );
+      _c.drawCircle(
+        _pt(x, cy),
+        3.2,
+        Paint()..color = palette.equipment.withValues(alpha: 0.9),
       );
     }
   }
 
   void _barSide(Offset center, double r) {
     // Side-profile plate: a vertical capsule with the bar shaft running
-    // through its hub. (The old face-on disc read as a ball/head in side
-    // views like the bench press.)
+    // through its hub. Colours follow the plate calculator so loaded weight
+    // reads at a glance.
     final shaft = Paint()
       ..color = palette.equipment
       ..strokeWidth = 4.5
@@ -958,15 +1639,24 @@ class _ExerciseMotionPainter extends CustomPainter {
       _pt(center.dx - r * 0.3, center.dy - r),
       Size(r * 0.6, r * 2),
       r * 0.3,
-      palette.equipment,
+      palette.plateRed,
     );
     _rrect(
       _pt(center.dx - r * 0.16, center.dy - r * 0.55),
       Size(r * 0.32, r * 1.1),
       r * 0.16,
-      palette.equipment.withValues(alpha: 0.55),
+      palette.plateBlue,
     );
-    _c.drawCircle(center, math.max(3, r * 0.18), Paint()..color = palette.line);
+    _c.drawCircle(
+      center,
+      math.max(3, r * 0.18),
+      Paint()..color = palette.equipment,
+    );
+    _c.drawCircle(
+      center,
+      math.max(1.4, r * 0.08),
+      Paint()..color = palette.line,
+    );
   }
 
   void _dumbbell(Offset center, double angle, {double scale = 1}) {
@@ -1064,6 +1754,8 @@ class _ExerciseMotionPainter extends CustomPainter {
   }
 
   void _torsoFront(Offset hipC, Offset shoulderC, Offset shL, Offset shR) {
+    _shadowCapsule(hipC, shoulderC, 17);
+    _shadowCapsule(shL, shR, 12);
     _capsule(hipC, shoulderC, 17, palette.shirt);
     _capsule(shL, shR, 12, palette.shirt);
     _capsule(
@@ -1075,6 +1767,7 @@ class _ExerciseMotionPainter extends CustomPainter {
   }
 
   void _torsoSide(Offset hip, Offset shoulder) {
+    _shadowCapsule(hip, shoulder, 15);
     _capsule(hip, shoulder, 15, palette.shirt);
   }
 
@@ -1205,7 +1898,7 @@ class _ExerciseMotionPainter extends CustomPainter {
       _lp(hip, shoulder, 0.05),
       _lp(hip, shoulder, 0.28),
       8,
-      palette.primary.withValues(alpha: 0.85),
+      _target(0.85),
     ); // glutes
     _head(headP, side: true);
     if (variants.goodMorning) {
@@ -1266,7 +1959,7 @@ class _ExerciseMotionPainter extends CustomPainter {
     _torsoSide(hip, shoulder);
     _head(headP, side: true);
     _barSide(_pt(hip.dx + 4, hip.dy - 8), 17);
-    _joint(hip, 8, palette.primary.withValues(alpha: 0.85));
+    _joint(hip, 8, _target(0.85));
   }
 
   void _legPress() {
@@ -1350,7 +2043,7 @@ class _ExerciseMotionPainter extends CustomPainter {
         _lp(shoulderM, hipM, 0.08),
         _lp(shoulderM, hipM, 0.38),
         8,
-        palette.primary.withValues(alpha: 0.85),
+        _target(0.85),
       );
       _head(_pt(143, 82), side: true);
       final handM = _pt(_lerp(188, 208, p), _lerp(122, 118, p));
@@ -1402,12 +2095,7 @@ class _ExerciseMotionPainter extends CustomPainter {
       elbow = _pt(_lerp(138, 128, p), _lerp(140, 182, p));
     }
     _arm(shoulder, elbow, hand, upperTarget: false);
-    _capsule(
-      shoulder,
-      _lp(shoulder, hip, 0.3),
-      8,
-      palette.primary.withValues(alpha: 0.85),
-    ); // chest
+    _capsule(shoulder, _lp(shoulder, hip, 0.3), 8, _target(0.85)); // chest
     _capsule(
       _pt(shoulder.dx - 5, shoulder.dy - 5),
       _pt(elbow.dx - 6, elbow.dy - 5),
@@ -1489,6 +2177,39 @@ class _ExerciseMotionPainter extends CustomPainter {
   }
 
   void _horizontalPull() {
+    if (variants.meadows) {
+      // Meadows row: hinged over a bench with the free hand braced, one arm
+      // rows a landmine barbell from the floor pivot toward the hip.
+      final hip = _pt(174, 142);
+      final shoulder = _pt(214, 122);
+      final headP = _pt(228, 111);
+      final knee = _pt(184, 168), ankle = _pt(176, _floorY - 4);
+      _bench(_pt(92, 178), _pt(172, 178), thickness: 7);
+      _sideLeg(
+        _pt(hip.dx - 7, hip.dy - 2),
+        _pt(knee.dx - 7, knee.dy),
+        _pt(ankle.dx - 7, ankle.dy),
+        color: palette.ghost,
+      );
+      _sideLeg(hip, knee, ankle);
+      _torsoSide(hip, shoulder);
+      _capsule(
+        _lp(shoulder, hip, 0.08),
+        _lp(shoulder, hip, 0.42),
+        8,
+        _target(0.85),
+      );
+      _head(headP, side: true);
+      _arm(shoulder, _pt(186, 150), _pt(154, 175));
+      final pivot = _pt(84, 198);
+      final hand = _pt(_lerp(242, 202, p), _lerp(180, 140, p));
+      final elbow = _pt(_lerp(232, 232, p), _lerp(152, 148, p));
+      _capsule(pivot, hand, 5.5, palette.equipment);
+      _joint(pivot, 6, palette.bench);
+      _arm(shoulder, elbow, hand);
+      _barSide(hand, 15);
+      return;
+    }
     if (variants.tBarRow) {
       // T-bar row: straddling the pivoted bar, chest into the pad.
       _capsule(_pt(148, 170), _pt(192, 118), 16, palette.bench);
@@ -1502,7 +2223,7 @@ class _ExerciseMotionPainter extends CustomPainter {
         _lp(shoulder, hip, 0.08),
         _lp(shoulder, hip, 0.42),
         8,
-        palette.primary.withValues(alpha: 0.8),
+        _target(0.8),
       );
       _head(headP, side: true);
       final hand = _pt(_lerp(192, 186, p), _lerp(160, 158, p));
@@ -1527,7 +2248,7 @@ class _ExerciseMotionPainter extends CustomPainter {
         _lp(shoulder, hip, 0.08),
         _lp(shoulder, hip, 0.42),
         8,
-        palette.primary.withValues(alpha: 0.8),
+        _target(0.8),
       );
       _head(headP, side: true);
       final elbow = _pt(_lerp(140, 123, p), _lerp(104, 121, p));
@@ -1550,7 +2271,7 @@ class _ExerciseMotionPainter extends CustomPainter {
         _lp(shoulder, hip, 0.08),
         _lp(shoulder, hip, 0.42),
         8,
-        palette.primary.withValues(alpha: 0.8),
+        _target(0.8),
       );
       _head(headP, side: true);
       final hand = _pt(_lerp(198, 190, p), _lerp(140, 148, p));
@@ -1560,7 +2281,9 @@ class _ExerciseMotionPainter extends CustomPainter {
       _pad(hand, 0.2, 18, 11);
       return;
     }
-    if (variants.oneArmSupported && equipment == EquipmentType.dumbbell) {
+    if (variants.oneArmSupported &&
+        !variants.chestSupported &&
+        equipment == EquipmentType.dumbbell) {
       // One-arm dumbbell row: knee + hand supported on the bench.
       final hip = _pt(175, 142);
       final shoulder = _pt(216, 124);
@@ -1580,7 +2303,7 @@ class _ExerciseMotionPainter extends CustomPainter {
         _lp(shoulder, hip, 0.08),
         _lp(shoulder, hip, 0.42),
         8,
-        palette.primary.withValues(alpha: 0.8),
+        _target(0.8),
       );
       _head(headP, side: true);
       _arm(shoulder, _pt(188, 150), _pt(164, 174));
@@ -1602,7 +2325,7 @@ class _ExerciseMotionPainter extends CustomPainter {
         _lp(shoulder, hip, 0.08),
         _lp(shoulder, hip, 0.42),
         8,
-        palette.primary.withValues(alpha: 0.8),
+        _target(0.8),
       );
       _head(headP, side: true);
       final hand = _pt(_lerp(216, 192, p), _lerp(192, 170, p));
@@ -1628,7 +2351,7 @@ class _ExerciseMotionPainter extends CustomPainter {
         _lp(shoulder, hip, 0.08),
         _lp(shoulder, hip, 0.42),
         8,
-        palette.primary.withValues(alpha: 0.8),
+        _target(0.8),
       );
       switch (equipment) {
         case EquipmentType.dumbbell:
@@ -1663,7 +2386,7 @@ class _ExerciseMotionPainter extends CustomPainter {
       _lp(shoulder, hip, 0.08),
       _lp(shoulder, hip, 0.42),
       8,
-      palette.primary.withValues(alpha: 0.8),
+      _target(0.8),
     );
     switch (equipment) {
       case EquipmentType.dumbbell:
@@ -1684,7 +2407,7 @@ class _ExerciseMotionPainter extends CustomPainter {
     _capsule(_pt(52, barY), _pt(_w - 52, barY), 6, palette.equipment);
     _capsule(_pt(52, barY), _pt(52, 30), 6, palette.bench);
     _capsule(_pt(_w - 52, barY), _pt(_w - 52, 30), 6, palette.bench);
-    final sy = _lerp(112, 92, p);
+    final sy = _lerp(120, 86, p);
     final hipY = sy + 46;
     final shL = _pt(cx - 27, sy), shR = _pt(cx + 27, sy);
     final grip = variants.neutralGrip
@@ -1737,18 +2460,8 @@ class _ExerciseMotionPainter extends CustomPainter {
       _joint(_pt(cx, hipY + 22), 9, palette.equipment);
     }
     // lats along the torso sides
-    _capsule(
-      _pt(cx - 15, sy + 8),
-      _pt(cx - 14, hipY - 6),
-      7,
-      palette.primary.withValues(alpha: 0.9),
-    );
-    _capsule(
-      _pt(cx + 15, sy + 8),
-      _pt(cx + 14, hipY - 6),
-      7,
-      palette.primary.withValues(alpha: 0.9),
-    );
+    _capsule(_pt(cx - 15, sy + 8), _pt(cx - 14, hipY - 6), 7, _target(0.9));
+    _capsule(_pt(cx + 15, sy + 8), _pt(cx + 14, hipY - 6), 7, _target(0.9));
     _head(_pt(cx, sy - 24));
     _arm(shL, elL, haL);
     _arm(shR, elR, haR);
@@ -1768,7 +2481,7 @@ class _ExerciseMotionPainter extends CustomPainter {
         _lp(shoulder, hip, 0.08),
         _lp(shoulder, hip, 0.45),
         8,
-        palette.primary.withValues(alpha: 0.85),
+        _target(0.85),
       );
       _head(headP, side: true);
       _arm(shoulder, _pt(194, 128), _pt(184, 160));
@@ -1799,18 +2512,8 @@ class _ExerciseMotionPainter extends CustomPainter {
     _frontLegs(hipL, kneeL, ankL, hipR, kneeR, ankR);
     final shL = _pt(cx - 24, sy + 2), shR = _pt(cx + 24, sy + 2);
     _torsoFront(_pt(cx, hipY), _pt(cx, sy), shL, shR);
-    _capsule(
-      _pt(cx - 15, sy + 10),
-      _pt(cx - 14, hipY - 8),
-      7,
-      palette.primary.withValues(alpha: 0.9),
-    );
-    _capsule(
-      _pt(cx + 15, sy + 10),
-      _pt(cx + 14, hipY - 8),
-      7,
-      palette.primary.withValues(alpha: 0.9),
-    );
+    _capsule(_pt(cx - 15, sy + 10), _pt(cx - 14, hipY - 8), 7, _target(0.9));
+    _capsule(_pt(cx + 15, sy + 10), _pt(cx + 14, hipY - 8), 7, _target(0.9));
     _head(_pt(cx, sy - 24));
     final barY = _lerp(52, 98, p);
     // Reverse grip: narrow underhand grip, elbows tucked to the ribs.
@@ -1841,7 +2544,7 @@ class _ExerciseMotionPainter extends CustomPainter {
         _lp(shoulder, hip, 0.08),
         _lp(shoulder, hip, 0.36),
         8,
-        palette.primary.withValues(alpha: 0.85),
+        _target(0.85),
       );
       _head(headP, side: true);
       final hand = _pt(_lerp(188, 178, p), _lerp(142, 104, p));
@@ -1866,12 +2569,7 @@ class _ExerciseMotionPainter extends CustomPainter {
       final headP = _pt(102, 154);
       _sideLeg(hip, _pt(232, 168), _pt(240, _floorY - 2));
       _torsoSide(hip, shoulder);
-      _capsule(
-        shoulder,
-        _lp(shoulder, hip, 0.3),
-        8,
-        palette.primary.withValues(alpha: 0.85),
-      );
+      _capsule(shoulder, _lp(shoulder, hip, 0.3), 8, _target(0.85));
       _head(headP, side: true);
       final hand = _pt(_lerp(142, 162, p), _lerp(154, 98, p));
       final elbow = _pt(
@@ -1893,7 +2591,7 @@ class _ExerciseMotionPainter extends CustomPainter {
       _pt(cx - 16, sy + 16),
       _pt(cx + 16, sy + 16),
       8,
-      palette.primary.withValues(alpha: 0.9),
+      _target(0.9),
     ); // chest
     _head(_pt(cx, sy - 24));
     final haL = variants.lowToHigh
@@ -2188,9 +2886,9 @@ class _ExerciseMotionPainter extends CustomPainter {
     _torsoFront(_pt(cx, hipY), _pt(cx, sy), shL, shR);
     _head(_pt(cx, sy - 24));
     if (variants.overheadTriceps) {
-      final elL = _pt(cx - 38, sy - 26), elR = _pt(cx + 38, sy - 26);
-      final haL = _pt(_lerp(cx - 14, cx - 12, p), _lerp(sy - 26, sy - 50, p));
-      final haR = _pt(_lerp(cx + 14, cx + 12, p), _lerp(sy - 26, sy - 50, p));
+      final elL = _pt(cx - 30, sy - 30), elR = _pt(cx + 30, sy - 30);
+      final haL = _pt(_lerp(cx - 12, cx - 10, p), _lerp(sy - 14, sy - 66, p));
+      final haR = _pt(_lerp(cx + 12, cx + 10, p), _lerp(sy - 14, sy - 66, p));
       _arm(shL, elL, haL, upperTarget: true);
       _arm(shR, elR, haR, upperTarget: true);
       if (variants.cable) {
@@ -2290,7 +2988,7 @@ class _ExerciseMotionPainter extends CustomPainter {
     final hipL = _pt(cx - 17, hipY), hipR = _pt(cx + 17, hipY);
     final ankL = _pt(cx - 26, _floorY - 4), ankR = _pt(cx + 26, _floorY - 4);
     _frontLegs(hipL, _pt(cx - 22, 182), ankL, hipR, _pt(cx + 22, 182), ankR);
-    final leanDx = variants.leanAway ? 18.0 : 0.0;
+    final leanDx = variants.leanAway ? 24.0 : 0.0;
     if (variants.leanAway) {
       _capsule(_pt(cx - 52, 104), _pt(cx - 52, _floorY), 7, palette.bench);
     }
@@ -2301,16 +2999,16 @@ class _ExerciseMotionPainter extends CustomPainter {
     var haL = _pt(_lerp(cx - 30, cx - 84, p), _lerp(166, sy, p));
     final haR = _pt(
       _lerp(cx + 30 + leanDx, cx + 84 + leanDx, p),
-      _lerp(166, sy, p),
+      _lerp(166, sy - 3, p),
     );
     var elL = _pt(_lerp(cx - 27, cx - 54, p), _lerp(134, 100, p));
     final elR = _pt(
       _lerp(cx + 27 + leanDx, cx + 54 + leanDx, p),
-      _lerp(134, 100, p),
+      _lerp(134, 101, p),
     );
     if (variants.leanAway) {
       haL = _pt(cx - 52, 142);
-      elL = _pt(cx - 32, 126);
+      elL = _pt(cx - 18, 122);
     }
     _arm(shL, elL, haL, upperTarget: true);
     _arm(shR, elR, haR, upperTarget: true);
@@ -2341,12 +3039,7 @@ class _ExerciseMotionPainter extends CustomPainter {
       final headP = _pt(142 - p * 3, 110 + p * 2);
       _sideLeg(hip, _pt(222, 182), _pt(226, _floorY - 2));
       _torsoSide(hip, shoulder);
-      _capsule(
-        shoulder,
-        _lp(shoulder, headP, 0.7),
-        8,
-        palette.primary.withValues(alpha: 0.9),
-      );
+      _capsule(shoulder, _lp(shoulder, headP, 0.7), 8, _target(0.9));
       _head(headP, side: true);
       final hand = _pt(_lerp(160, 156, p), _lerp(176, 178, p));
       _arm(shoulder, _pt(162, 150), hand);
@@ -2363,18 +3056,8 @@ class _ExerciseMotionPainter extends CustomPainter {
     _torsoFront(_pt(cx, hipY), _pt(cx, sy), shL, shR);
     _head(_pt(cx, sy - 24));
     // traps: neck-to-shoulder slope highlighted
-    _capsule(
-      _pt(cx - 8, sy - 10),
-      shL,
-      10,
-      palette.primary.withValues(alpha: 0.9),
-    );
-    _capsule(
-      _pt(cx + 8, sy - 10),
-      shR,
-      10,
-      palette.primary.withValues(alpha: 0.9),
-    );
+    _capsule(_pt(cx - 8, sy - 10), shL, 10, _target(0.9));
+    _capsule(_pt(cx + 8, sy - 10), shR, 10, _target(0.9));
     // Hands and implement travel up with the shoulders.
     final handY = _lerp(168, 154, p);
     final haL = _pt(cx - 36, handY), haR = _pt(cx + 36, handY);
@@ -2414,12 +3097,7 @@ class _ExerciseMotionPainter extends CustomPainter {
     _frontLegs(hipL, kneeL, ankL, hipR, kneeR, ankR);
     final shL = _pt(cx - 24, sy + 2), shR = _pt(cx + 24, sy + 2);
     _torsoFront(_pt(cx, hipY), _pt(cx, sy), shL, shR);
-    _capsule(
-      _pt(cx - 15, sy + 16),
-      _pt(cx + 15, sy + 16),
-      8,
-      palette.primary.withValues(alpha: 0.9),
-    );
+    _capsule(_pt(cx - 15, sy + 16), _pt(cx + 15, sy + 16), 8, _target(0.9));
     _head(_pt(cx, sy - 24));
     final haL = _pt(cx - 52, 150), haR = _pt(cx + 52, 150);
     final elL = _pt(_lerp(cx - 38, cx - 54, p), _lerp(122, 119, p));
@@ -2450,12 +3128,7 @@ class _ExerciseMotionPainter extends CustomPainter {
     _torsoSide(hip, shoulder);
     _head(headP, side: true);
     _arm(shoulder, elbow, hand);
-    _capsule(
-      shoulder,
-      _lp(shoulder, hip, 0.24),
-      8,
-      palette.primary.withValues(alpha: 0.85),
-    );
+    _capsule(shoulder, _lp(shoulder, hip, 0.24), 8, _target(0.85));
     _ghostLimb(
       _pt(shoulder.dx - 6, shoulder.dy - 5),
       _pt(elbow.dx - 6, elbow.dy - 4),
@@ -2673,12 +3346,7 @@ class _ExerciseMotionPainter extends CustomPainter {
         ankR,
         quadTarget: false,
       );
-      _capsule(
-        _lp(hipR, kneeR, 0.2),
-        _lp(hipR, kneeR, 0.9),
-        8,
-        palette.primary.withValues(alpha: 0.9),
-      );
+      _capsule(_lp(hipR, kneeR, 0.2), _lp(hipR, kneeR, 0.9), 8, _target(0.9));
       final shL = _pt(cx - 23, sy + 2), shR = _pt(cx + 23, sy + 2);
       _torsoFront(_pt(cx, hipY), _pt(cx, sy), shL, shR);
       _head(_pt(cx, sy - 24));
@@ -2732,7 +3400,7 @@ class _ExerciseMotionPainter extends CustomPainter {
         _lp(hip, shoulder, 0.35),
         _lp(hip, shoulder, 0.7),
         8,
-        palette.primary.withValues(alpha: 0.9),
+        _target(0.9),
       );
       _head(headP, side: true);
       _arm(
@@ -2755,7 +3423,7 @@ class _ExerciseMotionPainter extends CustomPainter {
         _lp(hip, shoulder, 0.3),
         _lp(hip, shoulder, 0.72),
         8,
-        palette.primary.withValues(alpha: 0.9),
+        _target(0.9),
       );
       _head(headP, side: true);
       final hand = _lp(shoulder, headP, 0.55);
@@ -2777,7 +3445,7 @@ class _ExerciseMotionPainter extends CustomPainter {
         _lp(hip, shoulder, 0.3),
         _lp(hip, shoulder, 0.72),
         8,
-        palette.primary.withValues(alpha: 0.9),
+        _target(0.9),
       );
       _head(headP, side: true);
       _pad(_pt(shoulder.dx - 4, shoulder.dy + 2), 0.3, 14, 20);
@@ -2805,7 +3473,7 @@ class _ExerciseMotionPainter extends CustomPainter {
       _lp(hip, shoulder, 0.35),
       _lp(hip, shoulder, 0.7),
       8,
-      palette.primary.withValues(alpha: 0.9),
+      _target(0.9),
     );
     _head(headP, side: true);
     final hand = _lp(shoulder, hip, 0.42);
@@ -2834,7 +3502,7 @@ class _ExerciseMotionPainter extends CustomPainter {
       _pt(cx - 13, hipY - 16),
       _pt(cx + 13, hipY - 16),
       10,
-      palette.primary.withValues(alpha: 0.9),
+      _target(0.9),
     );
     _head(_pt(cx, sy - 24));
     _arm(shL, elL, haL);
@@ -2891,18 +3559,8 @@ class _ExerciseMotionPainter extends CustomPainter {
     _frontLegs(hipL, _pt(cx - 22, 180), ankL, hipR, _pt(cx + 22, 180), ankR);
     final shL = _pt(cx - 23, sy + 2), shR = _pt(cx + 23, sy + 2);
     _torsoFront(_pt(cx, hipY), _pt(cx, sy), shL, shR);
-    _capsule(
-      _pt(cx - 9, sy - 8),
-      shL,
-      9,
-      palette.primary.withValues(alpha: 0.9),
-    );
-    _capsule(
-      _pt(cx + 9, sy - 8),
-      shR,
-      9,
-      palette.primary.withValues(alpha: 0.9),
-    );
+    _capsule(_pt(cx - 9, sy - 8), shL, 9, _target(0.9));
+    _capsule(_pt(cx + 9, sy - 8), shR, 9, _target(0.9));
     _head(_pt(cx, sy - 24));
     final barY = _lerp(154, 106, p);
     final grip = variants.cable ? 14.0 : 28.0;
@@ -3026,7 +3684,7 @@ class _ExerciseMotionPainter extends CustomPainter {
       _lp(hip, shoulder, 0.3),
       _lp(hip, shoulder, 0.68),
       8,
-      palette.primary.withValues(alpha: 0.9),
+      _target(0.9),
     );
     _head(headP, side: true);
     _arm(shoulder, _pt(160, 186), _pt(192, 190));
@@ -3071,7 +3729,7 @@ class _ExerciseMotionPainter extends CustomPainter {
         _lp(hip, shoulder, 0.05),
         _lp(hip, shoulder, 0.3),
         8,
-        palette.primary.withValues(alpha: 0.85),
+        _target(0.85),
       );
       _head(headP, side: true);
       final hand = _lp(hip, shoulder, 0.45) + const Offset(-6, 8);
@@ -3094,7 +3752,7 @@ class _ExerciseMotionPainter extends CustomPainter {
       _lp(hip, shoulder, 0.05),
       _lp(hip, shoulder, 0.3),
       8,
-      palette.primary.withValues(alpha: 0.85),
+      _target(0.85),
     );
     _head(headP, side: true);
     final hand = _lp(hip, shoulder, 0.45) + const Offset(-6, 8);
@@ -3191,12 +3849,7 @@ class _ExerciseMotionPainter extends CustomPainter {
     );
     _sideLeg(hip, knee, ankle);
     _torsoSide(hip, shoulder);
-    _capsule(
-      shoulder,
-      _lp(shoulder, hip, 0.3),
-      8,
-      palette.primary.withValues(alpha: 0.85),
-    );
+    _capsule(shoulder, _lp(shoulder, hip, 0.3), 8, _target(0.85));
     _head(headP, side: true);
     _arm(shoulder, elbow, hand, upperTarget: true);
   }
@@ -3211,18 +3864,8 @@ class _ExerciseMotionPainter extends CustomPainter {
       _frontLegs(hipL, _pt(cx - 22, 180), ankL, hipR, _pt(cx + 22, 180), ankR);
       final shL = _pt(cx - 23, sy + 2), shR = _pt(cx + 23, sy + 2);
       _torsoFront(_pt(cx, hipY), _pt(cx, sy), shL, shR);
-      _capsule(
-        _pt(cx - 14, sy + 8),
-        _pt(cx - 13, hipY - 8),
-        7,
-        palette.primary.withValues(alpha: 0.9),
-      );
-      _capsule(
-        _pt(cx + 14, sy + 8),
-        _pt(cx + 13, hipY - 8),
-        7,
-        palette.primary.withValues(alpha: 0.9),
-      );
+      _capsule(_pt(cx - 14, sy + 8), _pt(cx - 13, hipY - 8), 7, _target(0.9));
+      _capsule(_pt(cx + 14, sy + 8), _pt(cx + 13, hipY - 8), 7, _target(0.9));
       _head(_pt(cx, sy - 24));
       final haL = _pt(_lerp(cx - 36, cx - 30, p), _lerp(52, 166, p));
       final haR = _pt(_lerp(cx + 36, cx + 30, p), _lerp(52, 166, p));
@@ -3246,7 +3889,7 @@ class _ExerciseMotionPainter extends CustomPainter {
       _lp(shoulder, hip, 0.08),
       _lp(shoulder, hip, 0.4),
       8,
-      palette.primary.withValues(alpha: 0.85),
+      _target(0.85),
     );
     _head(headP, side: true);
     final hand = _pt(_lerp(158, 102, p), _lerp(116, 112, p));
@@ -3282,7 +3925,7 @@ class _ExerciseMotionPainter extends CustomPainter {
       _lp(hip, shoulder, 0.25),
       _lp(hip, shoulder, 0.75),
       8,
-      palette.primary.withValues(alpha: 0.9),
+      _target(0.9),
     );
     _head(headP, side: true);
     _arm(shoulder, _pt(152, 166 + bob), hand);
@@ -3311,7 +3954,7 @@ class _ExerciseMotionPainter extends CustomPainter {
       _lp(hip, shoulder, 0.3),
       _lp(hip, shoulder, 0.68),
       8,
-      palette.primary.withValues(alpha: 0.9),
+      _target(0.9),
     );
     _head(headP, side: true);
     final handA = _pt(_lerp(152, 112, p), _lerp(118, 164, p));

@@ -1,6 +1,29 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+/// Shared motion vocabulary for the Tactile Iron system. One place for
+/// durations and curves so presses, selections, layout changes and
+/// celebratory moments all feel like the same machine.
+class AppMotion {
+  const AppMotion._();
+
+  /// Keycap press / immediate touch feedback.
+  static const Duration fast = Duration(milliseconds: 120);
+
+  /// Selection, toggle, small value changes.
+  static const Duration base = Duration(milliseconds: 180);
+
+  /// Layout changes, expansions, view transitions.
+  static const Duration slow = Duration(milliseconds: 280);
+
+  /// Entering screens and celebratory moments.
+  static const Duration enter = Duration(milliseconds: 420);
+
+  static const Curve standard = Curves.easeOutCubic;
+  static const Curve exit = Curves.easeInCubic;
+  static const Curve spring = Curves.easeOutBack;
+}
+
 /// Overload's Tactile Iron visual system.
 ///
 /// A dark-first hardware interface: charcoal chassis, inset wells, raised
@@ -616,16 +639,16 @@ class AppTheme {
       bodySmall: body(12, FontWeight.w500, height: 1.4, color: muted),
       labelLarge: mono(12, FontWeight.w700, height: 1.2, letterSpacing: 0.5),
       labelMedium: mono(
+        11,
+        FontWeight.w700,
+        height: 1.2,
+        letterSpacing: 0.5,
+      ),
+      labelSmall: mono(
         10.5,
         FontWeight.w700,
         height: 1.2,
         letterSpacing: 0.55,
-      ),
-      labelSmall: mono(
-        9.5,
-        FontWeight.w700,
-        height: 1.2,
-        letterSpacing: 0.6,
         color: muted,
       ),
     );
@@ -652,6 +675,8 @@ class OverloadTokens extends ThemeExtension<OverloadTokens> {
     required this.ledOff,
     required this.orangeDim,
     required this.mintDim,
+    required this.primaryEdge,
+    required this.primaryEdgeDeep,
   });
 
   final Color surfaceElevated;
@@ -670,6 +695,12 @@ class OverloadTokens extends ThemeExtension<OverloadTokens> {
   final Color ledOff;
   final Color orangeDim;
   final Color mintDim;
+
+  /// Darker bottom edge for orange keycaps and the engage button. Lives on
+  /// the theme so light mode gets its own machined edge instead of reusing
+  /// dark-mode hex values.
+  final Color primaryEdge;
+  final Color primaryEdgeDeep;
 
   static const List<Color> _rirScale = [
     Color(0xFFEF4444),
@@ -698,6 +729,8 @@ class OverloadTokens extends ThemeExtension<OverloadTokens> {
     ledOff: Color(0xFFD1CCC3),
     orangeDim: Color(0xFFFFE1D6),
     mintDim: Color(0xFFD7F5E7),
+    primaryEdge: Color(0xFFB53A12),
+    primaryEdgeDeep: Color(0xFF9E300C),
   );
 
   static const OverloadTokens dark = OverloadTokens(
@@ -717,6 +750,8 @@ class OverloadTokens extends ThemeExtension<OverloadTokens> {
     ledOff: Color(0xFF2D323E),
     orangeDim: Color(0xFF2A1510),
     mintDim: Color(0xFF0D2A1F),
+    primaryEdge: Color(0xFFC7370C),
+    primaryEdgeDeep: Color(0xFFBD3208),
   );
 
   @override
@@ -737,6 +772,8 @@ class OverloadTokens extends ThemeExtension<OverloadTokens> {
     Color? ledOff,
     Color? orangeDim,
     Color? mintDim,
+    Color? primaryEdge,
+    Color? primaryEdgeDeep,
   }) {
     return OverloadTokens(
       surfaceElevated: surfaceElevated ?? this.surfaceElevated,
@@ -755,6 +792,8 @@ class OverloadTokens extends ThemeExtension<OverloadTokens> {
       ledOff: ledOff ?? this.ledOff,
       orangeDim: orangeDim ?? this.orangeDim,
       mintDim: mintDim ?? this.mintDim,
+      primaryEdge: primaryEdge ?? this.primaryEdge,
+      primaryEdgeDeep: primaryEdgeDeep ?? this.primaryEdgeDeep,
     );
   }
 
@@ -789,6 +828,8 @@ class OverloadTokens extends ThemeExtension<OverloadTokens> {
       ledOff: Color.lerp(ledOff, other.ledOff, t)!,
       orangeDim: Color.lerp(orangeDim, other.orangeDim, t)!,
       mintDim: Color.lerp(mintDim, other.mintDim, t)!,
+      primaryEdge: Color.lerp(primaryEdge, other.primaryEdge, t)!,
+      primaryEdgeDeep: Color.lerp(primaryEdgeDeep, other.primaryEdgeDeep, t)!,
     );
   }
 }

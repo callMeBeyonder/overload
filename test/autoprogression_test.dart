@@ -278,6 +278,41 @@ void main() {
       expect(third.nextRirs, [1, 1, 1]);
     });
 
+    test(
+      'effortStep advances the effort phase so later holds do not rewind RIR',
+      () {
+        final step = run(
+          previousWeight: 20,
+          previousTargetReps: const [12, 12, 12],
+          previousTargetRirs: const [2, 2, 2],
+          sets: _sets(weight: 20, targetReps: 12, actualReps: 12, actualRir: 2),
+          effortPhase: 1,
+        );
+        expect(step.action, AutoAction.effortStep);
+        expect(step.nextRirs, [1, 1, 1]);
+        expect(step.effortPhase, 2);
+
+        // A follow-up hold at the still-coarse jump must keep the lowered RIR
+        // instead of letting the preserved phase raise it back to 2.
+        final hold = run(
+          previousWeight: 20,
+          previousTargetReps: step.nextReps,
+          previousTargetRirs: step.nextRirs,
+          sets: _sets(
+            weight: 20,
+            targetReps: 12,
+            targetRir: 1,
+            actualReps: 12,
+            actualRir: 1,
+          ),
+          effortPhase: step.effortPhase,
+        );
+        expect(hold.action, AutoAction.hold);
+        expect(hold.nextRirs, [1, 1, 1]);
+        expect(hold.effortPhase, 2);
+      },
+    );
+
     test('allows a modest observed jump at the expanded range and RIR 1', () {
       final result = run(
         previousTargetReps: const [12, 12, 12],
@@ -664,6 +699,85 @@ void main() {
       final result = run(sets: _sets(weight: 42));
       expect(result.action, AutoAction.repeatMissingData);
       expect(result.nextWeight, 30);
+    });
+
+    test('asymmetric unilateral sides with an off-ladder mean progress', () {
+      final result = run(
+        equipment: EquipmentType.dumbbell,
+        previousWeight: 10,
+        previousTargetReps: const [9, 9, 9],
+        previousTargetRirs: const [2, 2, 2],
+        sets: [
+          for (var index = 0; index < 3; index++)
+            _set(
+              number: index + 1,
+              weight: 10,
+              targetReps: 9,
+              targetRir: 2,
+              actualReps: 9,
+              actualRir: 2,
+            ).copyWith(actualWeight: 12.5, leftWeight: 10, rightWeight: 15),
+        ],
+      );
+      // The mean of 10 and 15 is not an owned dumbbell size, but both sides
+      // are valid and the next prescription must snap to an owned size.
+      expect(result.action, AutoAction.addReps);
+      expect(result.nextWeight, 10);
+      expect(
+        engine.normalizeLoad(EquipmentType.dumbbell, result.nextWeight),
+        result.nextWeight,
+      );
+    });
+
+    test('rejects unilateral sets with off-inventory side loads', () {
+      final result = run(
+        equipment: EquipmentType.dumbbell,
+        previousWeight: 10,
+        previousTargetReps: const [9, 9, 9],
+        previousTargetRirs: const [2, 2, 2],
+        sets: [
+          for (var index = 0; index < 3; index++)
+            _set(
+              number: index + 1,
+              weight: 10,
+              targetReps: 9,
+              targetRir: 2,
+              actualReps: 9,
+              actualRir: 2,
+            ).copyWith(actualWeight: 15, leftWeight: 10, rightWeight: 20),
+        ],
+      );
+      expect(result.action, AutoAction.addReps);
+
+      final invalid = run(
+        equipment: EquipmentType.dumbbell,
+        previousWeight: 10,
+        previousTargetReps: const [9, 9, 9],
+        previousTargetRirs: const [2, 2, 2],
+        sets: [
+          for (var index = 0; index < 3; index++)
+            _set(
+              number: index + 1,
+              weight: 10,
+              targetReps: 9,
+              targetRir: 2,
+              actualReps: 9,
+              actualRir: 2,
+            ).copyWith(actualWeight: 15, leftWeight: 12, rightWeight: 18),
+        ],
+      );
+      expect(invalid.action, AutoAction.repeatMissingData);
+    });
+
+    test('rejects non-consecutive working set numbers', () {
+      final result = run(
+        sets: [
+          _set(number: 1, targetReps: 9, actualReps: 9),
+          _set(number: 2, targetReps: 9, actualReps: 9),
+          _set(number: 4, targetReps: 9, actualReps: 9),
+        ],
+      );
+      expect(result.action, AutoAction.repeatMissingData);
     });
 
     test('in-session target edits cannot erase the original miss', () {

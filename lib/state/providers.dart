@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -61,7 +62,7 @@ DateTime nextCalendarRefresh(
   var next = DateTime(now.year, now.month, now.day + 1);
   if (block != null && !block.isPaused) {
     for (var week = 1; week <= block.lengthWeeks; week++) {
-      final boundary = block.startedAt.add(Duration(days: week * 7));
+      final boundary = block.weekBoundary(week);
       if (boundary.isAfter(now) && boundary.isBefore(next)) {
         next = boundary;
       }
@@ -206,46 +207,42 @@ class SettingsController extends AsyncNotifier<SettingsState> {
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
-    final current = state.value;
-    if (current == null) return;
     await ref.read(repositoryProvider).setThemeMode(mode.name);
-    state = AsyncData(current.copyWith(themeMode: mode));
+    _mutate((current) => current.copyWith(themeMode: mode));
   }
 
   Future<void> setNotificationsEnabled(bool enabled) async {
-    final current = state.value;
-    if (current == null) return;
     await ref.read(repositoryProvider).setNotificationsEnabled(enabled);
-    state = AsyncData(current.copyWith(notificationsEnabled: enabled));
+    _mutate((current) => current.copyWith(notificationsEnabled: enabled));
   }
 
   Future<void> setHealthConnectEnabled(bool enabled) async {
-    final current = state.value;
-    if (current == null) return;
     await ref.read(repositoryProvider).setHealthConnectEnabled(enabled);
-    state = AsyncData(current.copyWith(healthConnectEnabled: enabled));
+    _mutate((current) => current.copyWith(healthConnectEnabled: enabled));
   }
 
   Future<void> setLastHealthSyncAt(DateTime at) async {
-    final current = state.value;
-    if (current == null) return;
     await ref.read(repositoryProvider).setHealthLastSyncAt(at);
-    state = AsyncData(current.copyWith(lastHealthSyncAt: at));
+    _mutate((current) => current.copyWith(lastHealthSyncAt: at));
   }
 
   Future<void> setDefaultRestSeconds(int seconds) async {
-    final current = state.value;
-    if (current == null) return;
     await ref.read(repositoryProvider).setDefaultRestSeconds(seconds);
-    state = AsyncData(current.copyWith(defaultRestSeconds: seconds));
+    _mutate((current) => current.copyWith(defaultRestSeconds: seconds));
   }
 
   Future<void> saveInventory(EquipmentInventory inventory) async {
+    await ref.read(repositoryProvider).saveInventory(inventory);
+    _mutate((current) => current.copyWith(inventory: inventory));
+    ref.read(equipmentVersionProvider.notifier).bump();
+  }
+
+  /// Applies a mutation to the latest state after the await so concurrent
+  /// setters do not overwrite each other's in-memory updates.
+  void _mutate(SettingsState Function(SettingsState current) update) {
     final current = state.value;
     if (current == null) return;
-    await ref.read(repositoryProvider).saveInventory(inventory);
-    state = AsyncData(current.copyWith(inventory: inventory));
-    ref.read(equipmentVersionProvider.notifier).bump();
+    state = AsyncData(update(current));
   }
 }
 
@@ -438,7 +435,12 @@ final sessionDetailProvider = FutureProvider.family<SessionDetail?, int>((
   final repo = ref.watch(repositoryProvider);
   final session = await repo.getSession(sessionId);
   if (session == null) return null;
-  return repo.getSessionDetail(sessionId);
+  try {
+    return await repo.getSessionDetail(sessionId);
+  } on StateError catch (error) {
+    if (error.message == 'Session not found') return null;
+    rethrow;
+  }
 });
 
 final exerciseProgressProvider = FutureProvider.family<ExerciseProgress?, int>((
@@ -482,6 +484,7 @@ final muscleLastTrainedProvider = FutureProvider<Map<String, DateTime>>((
   ref,
 ) async {
   ref.watch(workoutVersionProvider);
+  ref.watch(exerciseVersionProvider);
   return ref.watch(repositoryProvider).getMuscleLastTrained();
 });
 
@@ -504,10 +507,18 @@ final progressPhotosProvider = FutureProvider<List<ProgressPhoto>>((ref) async {
   return ref.watch(repositoryProvider).getProgressPhotos();
 });
 
+final progressPhotosDirectoryProvider = FutureProvider<Directory>((ref) {
+  return ref.watch(repositoryProvider).progressPhotosDirectory;
+});
+
 final muscleWeekStatsProvider = FutureProvider<Map<String, MuscleWeekStats>>((
   ref,
 ) async {
   ref.watch(workoutVersionProvider);
+  ref.watch(exerciseVersionProvider);
   ref.watch(appClockProvider);
-  return ref.watch(repositoryProvider).getMuscleWeekStats();
+  final now = DateTime.now();
+  // Calendar week (Monday start), matching the Today recap's Last week row.
+  final monday = DateTime(now.year, now.month, now.day - (now.weekday - 1));
+  return ref.watch(repositoryProvider).getMuscleWeekStats(since: monday);
 });

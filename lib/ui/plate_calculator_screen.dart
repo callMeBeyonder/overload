@@ -5,6 +5,7 @@ import '../core/input_formatters.dart';
 import '../core/phosphor_icons.dart';
 
 import '../core/format.dart';
+import '../core/haptics.dart';
 import '../core/theme.dart';
 import '../domain/equipment.dart';
 import '../state/providers.dart';
@@ -22,7 +23,10 @@ class PlateCalculatorScreen extends ConsumerStatefulWidget {
 }
 
 class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
+  static const double _barWeight = 20;
+
   final TextEditingController _weight = TextEditingController();
+  bool _includeBar = false;
 
   @override
   void initState() {
@@ -47,8 +51,25 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
   }
 
   void _useWeight(double weight) {
+    Haptics.tap();
     _weight.text = formatWeight(weight);
     _weight.selection = TextSelection.collapsed(offset: _weight.text.length);
+  }
+
+  double _toInputWeight(double plateWeight) =>
+      _includeBar ? plateWeight + _barWeight : plateWeight;
+
+  void _setIncludeBar(bool value) {
+    if (value == _includeBar) return;
+    Haptics.tap();
+    final current = _parse();
+    final converted = current == null
+        ? null
+        : value
+        ? current + _barWeight
+        : (current - _barWeight).clamp(0.0, double.infinity);
+    setState(() => _includeBar = value);
+    if (converted != null) _useWeight(converted);
   }
 
   @override
@@ -61,6 +82,16 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
     final ladder = inventory.barbellLadder;
     final parsed = _parse();
     final invalid = _weight.text.trim().isNotEmpty && parsed == null;
+    final plateWeight = parsed == null
+        ? null
+        : _includeBar
+        ? parsed - _barWeight
+        : parsed;
+    final quickBase = const [20.0, 30.0, 40.0];
+    final quickWeights = [
+      for (final weight in quickBase) _toInputWeight(weight),
+    ];
+    final maxDisplay = _toInputWeight(ladder.maxLoad);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Plate calculator')),
@@ -79,9 +110,33 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<bool>(
+                      showSelectedIcon: false,
+                      expandedInsets: EdgeInsets.zero,
+                      segments: const [
+                        ButtonSegment(
+                          value: false,
+                          label: Text('Plates only'),
+                        ),
+                        ButtonSegment(
+                          value: true,
+                          label: Text('With 20 kg bar'),
+                        ),
+                      ],
+                      selected: {_includeBar},
+                      onSelectionChanged: (values) =>
+                          _setIncludeBar(values.first),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   TextField(
                     controller: _weight,
                     autofocus: true,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) =>
+                        FocusManager.instance.primaryFocus?.unfocus(),
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
@@ -92,8 +147,8 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
                       const MaxAmountInputFormatter(100000),
                     ],
                     decoration: InputDecoration(
-                      labelText: 'Plates weight',
-                      hintText: 'e.g. 40',
+                      labelText: _includeBar ? 'Total weight' : 'Plates weight',
+                      hintText: _includeBar ? 'e.g. 60' : 'e.g. 40',
                       suffixText: 'kg',
                       errorText: invalid
                           ? 'Enter a number of kilograms.'
@@ -109,8 +164,11 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Total plates on both sides. The bar is not counted and '
-                    'is never shown.',
+                    _includeBar
+                        ? 'Total weight including a standard 20 kg bar. '
+                              'Overload subtracts the bar to find the plates.'
+                        : 'Total plates on both sides. The bar is not counted '
+                              'and is never shown.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
                       height: 1.4,
@@ -121,7 +179,7 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
                     spacing: 8,
                     runSpacing: 6,
                     children: [
-                      for (final weight in [20.0, 30.0, 40.0])
+                      for (final weight in quickWeights)
                         ConstrainedBox(
                           constraints: const BoxConstraints(minHeight: 48),
                           child: ActionChip(
@@ -132,8 +190,8 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
                       ConstrainedBox(
                         constraints: const BoxConstraints(minHeight: 48),
                         child: ActionChip(
-                          label: Text('Max ${formatWeight(ladder.maxLoad)} kg'),
-                          onPressed: () => _useWeight(ladder.maxLoad),
+                          label: Text('Max ${formatWeight(maxDisplay)} kg'),
+                          onPressed: () => _useWeight(maxDisplay),
                         ),
                       ),
                     ],
@@ -157,24 +215,45 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
             _MessageCard(
               icon: PhosphorIconsRegular.calculator,
               title: 'Enter a weight',
-              message:
-                  'Type the total weight of the plates you want on the bar. '
-                  'Overload will show the plates for each side.',
+              message: _includeBar
+                  ? 'Type the total weight including the bar. Overload will '
+                        'subtract the 20 kg bar and show the plates for each '
+                        'side.'
+                  : 'Type the total weight of the plates you want on the bar. '
+                        'Overload will show the plates for each side.',
               tone: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
               foreground: scheme.onSurfaceVariant,
             )
-          else if (parsed <= 0)
+          else if (_includeBar && parsed < _barWeight)
+            _MessageCard(
+              icon: PhosphorIconsRegular.warningCircle,
+              title: 'Below bar weight',
+              message:
+                  'A standard bar weighs ${formatWeight(_barWeight)} kg on its '
+                  'own. Enter ${formatWeight(_barWeight)} kg or more, or '
+                  'switch to Plates only.',
+              tone: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+              foreground: scheme.onSurfaceVariant,
+            )
+          else if (plateWeight == null || plateWeight <= 0)
             _MessageCard(
               icon: PhosphorIconsRegular.ruler,
               title: 'Empty bar',
-              message:
-                  '0 kg means no plates. Add plates on both sides for any '
-                  'weight above zero.',
+              message: _includeBar
+                  ? '${formatWeight(parsed)} kg is an empty bar with no plates. '
+                        'Add weight above that to load plates on each side.'
+                  : '0 kg means no plates. Add plates on both sides for any '
+                        'weight above zero.',
               tone: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
               foreground: scheme.onSurfaceVariant,
             )
           else
-            _buildResult(context, ladder: ladder, weight: parsed),
+            _buildResult(
+              context,
+              ladder: ladder,
+              weight: plateWeight,
+              totalWithBar: _includeBar ? parsed : null,
+            ),
           const SizedBox(height: 14),
           Card(
             child: Padding(
@@ -234,10 +313,15 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
     BuildContext context, {
     required BarbellLoadLadder ladder,
     required double weight,
+    double? totalWithBar,
   }) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final plates = ladder.platesFor(weight);
+    final withBar = totalWithBar != null;
+    final enteredLabel = withBar
+        ? '${formatWeight(totalWithBar)} kg total'
+        : '${formatWeight(weight)} kg';
 
     if (plates == null) {
       final tokens = theme.extension<OverloadTokens>() ?? OverloadTokens.light;
@@ -279,8 +363,12 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
                           ),
                         ),
                         Text(
-                          '${formatWeight(weight)} kg is not loadable with your '
-                          'current plates.',
+                          withBar
+                              ? '$enteredLabel (${formatWeight(weight)} kg '
+                                    'plates) is not loadable with your current '
+                                    'plates.'
+                              : '$enteredLabel is not loadable with your '
+                                    'current plates.',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: scheme.onSurfaceVariant,
                             height: 1.35,
@@ -295,16 +383,22 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
               if (nearest.lower != null)
                 _NearestRow(
                   label: 'Nearest lower',
-                  weight: nearest.lower!,
-                  onUse: () => _useWeight(nearest.lower!),
+                  weight: _toInputWeight(nearest.lower!),
+                  detail: withBar
+                      ? '${formatWeight(nearest.lower!)} kg plates'
+                      : null,
+                  onUse: () => _useWeight(_toInputWeight(nearest.lower!)),
                 ),
               if (nearest.lower != null && nearest.upper != null)
                 const SizedBox(height: 8),
               if (nearest.upper != null)
                 _NearestRow(
                   label: 'Nearest upper',
-                  weight: nearest.upper!,
-                  onUse: () => _useWeight(nearest.upper!),
+                  weight: _toInputWeight(nearest.upper!),
+                  detail: withBar
+                      ? '${formatWeight(nearest.upper!)} kg plates'
+                      : null,
+                  onUse: () => _useWeight(_toInputWeight(nearest.upper!)),
                 ),
             ],
           ),
@@ -333,13 +427,18 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
                 icon: PhosphorIconsFill.checkCircle,
                 color: scheme.secondary,
               ),
-              const Spacer(),
-              Text(
-                'PER SIDE (BAR IGNORED)',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.7,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  withBar ? 'PER SIDE · 20 KG BAR' : 'PER SIDE (BAR IGNORED)',
+                  textAlign: TextAlign.end,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.7,
+                  ),
                 ),
               ),
             ],
@@ -357,7 +456,10 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
             ),
           ),
           Text(
-            'total plates',
+            withBar
+                ? 'plates · ${formatWeight(totalWithBar)} kg total with 20 kg '
+                      'bar'
+                : 'total plates',
             style: theme.textTheme.bodySmall?.copyWith(
               color: scheme.onSurfaceVariant,
               fontWeight: FontWeight.w600,
@@ -374,12 +476,44 @@ class _PlateCalculatorScreenState extends ConsumerState<PlateCalculatorScreen> {
             ),
           ),
           const SizedBox(height: 3),
-          Text(
-            'Each side of the bar. The bar itself is ignored.',
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  withBar
+                      ? 'Each side of the bar. Total includes a standard '
+                            '20 kg bar.'
+                      : 'Each side of the bar. The bar itself is ignored.',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
+                onPressed: () {
+                  final text = plates.isEmpty
+                      ? '${formatWeight(weight)} kg: no plates'
+                      : withBar
+                      ? '${formatWeight(weight)} kg plates '
+                            '(${formatWeight(totalWithBar)} kg total with '
+                            '20 kg bar): $summary'
+                      : '${formatWeight(weight)} kg: $summary';
+                  Clipboard.setData(ClipboardData(text: text));
+                  Haptics.tap();
+                  showAppSnackBar(
+                    context,
+                    const SnackBar(content: Text('Plate breakdown copied.')),
+                  );
+                },
+                icon: const Icon(PhosphorIconsRegular.archive, size: 15),
+                label: const Text('Copy'),
+              ),
+            ],
           ),
         ],
       ),
@@ -392,58 +526,77 @@ class _NearestRow extends StatelessWidget {
     required this.label,
     required this.weight,
     required this.onUse,
+    this.detail,
   });
 
   final String label;
   final double weight;
   final VoidCallback onUse;
+  final String? detail;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return Container(
-      constraints: const BoxConstraints(minHeight: 48),
-      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: scheme.outlineVariant, width: 1),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(
-                  '${formatWeight(weight)} kg',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ],
-            ),
+    return Semantics(
+      button: true,
+      label: '$label ${formatWeight(weight)} kg',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onUse,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+          decoration: BoxDecoration(
+            color: scheme.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: scheme.outlineVariant, width: 1),
           ),
-          FilledButton.tonal(
-            onPressed: onUse,
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(48, 48),
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      '${formatWeight(weight)} kg',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    if (detail != null)
+                      Text(
+                        detail!,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            child: const Text('Use'),
+              FilledButton.tonal(
+                onPressed: onUse,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: const Text('Use'),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

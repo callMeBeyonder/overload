@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../core/phosphor_icons.dart';
@@ -7,12 +8,16 @@ import '../core/format.dart';
 import '../core/haptics.dart';
 import '../core/health_connect_service.dart';
 import '../core/theme.dart';
+import '../data/backup.dart';
 import '../state/providers.dart';
 import 'equipment_screen.dart';
 import 'exercise_library_screen.dart';
 import 'plate_calculator_screen.dart';
+import 'widgets/app_sheet.dart';
 import 'widgets/block_pill.dart';
+import 'widgets/bottom_insets.dart';
 import 'widgets/common.dart';
+import 'widgets/skeleton.dart';
 import 'widgets/tactile.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -51,7 +56,7 @@ class SettingsScreen extends ConsumerWidget {
       body: SafeArea(
         bottom: false,
         child: settings.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () => const ScreenSkeleton(rows: 4),
           error: (error, _) => ErrorState(
             error: error,
             onRetry: () => ref.invalidate(settingsProvider),
@@ -68,7 +73,12 @@ class SettingsScreen extends ConsumerWidget {
             );
 
             return ListView(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                10,
+                16,
+                BottomPadding.of(context, minimum: 32),
+              ),
               children: [
                 const ScreenHeader(
                   kicker: 'Hardware & preferences',
@@ -168,6 +178,11 @@ class SettingsScreen extends ConsumerWidget {
                           vertical: 4,
                         ),
                       ),
+                      Divider(
+                        height: 1,
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                      const _ResetDefaultRoutinesTile(),
                     ],
                   ),
                 ),
@@ -243,6 +258,60 @@ class SettingsScreen extends ConsumerWidget {
                     ],
                   ),
                 ),
+                const SectionHeader(title: 'Your data'),
+                Card(
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(PhosphorIconsRegular.checkCircle),
+                        title: const Text('Local-first storage'),
+                        subtitle: const Text(
+                          'Routines, sets and settings live only on this '
+                          'phone. No account, no cloud sync.',
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 4,
+                        ),
+                      ),
+                      Divider(
+                        height: 1,
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                      const _BackupTile(),
+                      Divider(
+                        height: 1,
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                      const _RestoreTile(),
+                    ],
+                  ),
+                ),
+                const SectionHeader(title: 'Help'),
+                Card(
+                  child: ListTile(
+                    leading: const Icon(PhosphorIconsRegular.info),
+                    title: const Text('How Overload works'),
+                    subtitle: const Text(
+                      'Pick a workout, log sets, targets update',
+                    ),
+                    trailing: Icon(
+                      PhosphorIconsRegular.caretRight,
+                      size: 20,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 4,
+                    ),
+                    onTap: () {
+                      Haptics.light();
+                      Navigator.of(context).push<void>(
+                        const _HowItWorksSheet().asAppSheetRoute<void>(),
+                      );
+                    },
+                  ),
+                ),
                 const SectionHeader(title: 'About'),
                 Card(
                   child: Padding(
@@ -286,7 +355,7 @@ class SettingsScreen extends ConsumerWidget {
                             LedDot(color: theme.colorScheme.secondary, size: 8),
                             const SizedBox(width: 8),
                             Text(
-                              'LOCAL-FIRST · NO ACCOUNT · KG ONLY',
+                              'LOCAL-FIRST · NO ACCOUNT · NO CLOUD',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.labelSmall?.copyWith(
@@ -352,6 +421,238 @@ class SettingsScreen extends ConsumerWidget {
   }
 }
 
+/// Copies a complete JSON snapshot of the local database to the clipboard.
+class _BackupTile extends ConsumerStatefulWidget {
+  const _BackupTile();
+
+  @override
+  ConsumerState<_BackupTile> createState() => _BackupTileState();
+}
+
+class _BackupTileState extends ConsumerState<_BackupTile> {
+  bool _busy = false;
+
+  Future<void> _export() async {
+    if (_busy) return;
+    Haptics.tap();
+    setState(() => _busy = true);
+    try {
+      final json = await buildBackupJson(ref.read(databaseProvider));
+      await Clipboard.setData(ClipboardData(text: json));
+      if (!mounted) return;
+      Haptics.success();
+      final kb = (json.length / 1024).toStringAsFixed(1);
+      showAppSnackBar(
+        context,
+        SnackBar(content: Text('Backup copied to clipboard ($kb KB JSON).')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      showErrorSnackBar(
+        context,
+        SnackBar(content: Text('Could not build backup: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: const Icon(PhosphorIconsRegular.archive),
+      title: const Text('Export backup'),
+      subtitle: const Text(
+        'Copy a full JSON snapshot of routines, history and settings to the '
+        'clipboard.',
+      ),
+      trailing: _busy
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Icon(
+              PhosphorIconsRegular.arrowDown,
+              size: 18,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+      enabled: !_busy,
+      onTap: _busy ? null : _export,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+    );
+  }
+}
+
+/// Replaces the local database with a JSON backup pasted from the clipboard.
+class _RestoreTile extends ConsumerStatefulWidget {
+  const _RestoreTile();
+
+  @override
+  ConsumerState<_RestoreTile> createState() => _RestoreTileState();
+}
+
+class _RestoreTileState extends ConsumerState<_RestoreTile> {
+  bool _busy = false;
+
+  Future<void> _restore() async {
+    if (_busy) return;
+    Haptics.tap();
+    final clipboard = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = clipboard?.text?.trim() ?? '';
+    if (!mounted) return;
+    if (text.isEmpty) {
+      showErrorSnackBar(
+        context,
+        const SnackBar(
+          content: Text('Clipboard is empty. Copy a backup first.'),
+        ),
+      );
+      return;
+    }
+    final confirmed = await confirmAction(
+      context,
+      title: 'Restore this backup?',
+      message:
+          'Every routine, workout, exercise and setting on this phone is '
+          'replaced by the backup. This cannot be undone unless you exported '
+          'the current data first.',
+      confirmLabel: 'Restore',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final count = await restoreBackupJson(ref.read(databaseProvider), text);
+      if (!mounted) return;
+      ref.invalidate(settingsProvider);
+      ref.read(workoutVersionProvider.notifier).bump();
+      ref.read(routineVersionProvider.notifier).bump();
+      ref.read(exerciseVersionProvider.notifier).bump();
+      ref.read(equipmentVersionProvider.notifier).bump();
+      ref.read(blockVersionProvider.notifier).bump();
+      Haptics.success();
+      showAppSnackBar(
+        context,
+        SnackBar(content: Text('Backup restored ($count rows).')),
+      );
+    } on BackupFormatException catch (error) {
+      if (!mounted) return;
+      showErrorSnackBar(
+        context,
+        SnackBar(content: Text('Could not restore: $error')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      showErrorSnackBar(
+        context,
+        SnackBar(content: Text('Could not restore backup: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: const Icon(PhosphorIconsRegular.arrowCounterClockwise),
+      title: const Text('Restore backup'),
+      subtitle: const Text(
+        'Replace this phone\'s data with a JSON backup copied to the '
+        'clipboard.',
+      ),
+      trailing: _busy
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Icon(
+              PhosphorIconsRegular.arrowUp,
+              size: 18,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+      enabled: !_busy,
+      onTap: _busy ? null : _restore,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+    );
+  }
+}
+
+/// Restores the shipped starter routines without touching history.
+class _ResetDefaultRoutinesTile extends ConsumerStatefulWidget {
+  const _ResetDefaultRoutinesTile();
+
+  @override
+  ConsumerState<_ResetDefaultRoutinesTile> createState() =>
+      _ResetDefaultRoutinesTileState();
+}
+
+class _ResetDefaultRoutinesTileState
+    extends ConsumerState<_ResetDefaultRoutinesTile> {
+  bool _busy = false;
+
+  Future<void> _reset() async {
+    if (_busy) return;
+    Haptics.tap();
+    final confirmed = await confirmAction(
+      context,
+      title: 'Reset default routines?',
+      message:
+          'The starter routines (Full Body A–C and Session P/Q) go back to '
+          'their shipped exercises, sets and rest; deleted ones are re-created. '
+          'Routines you made are untouched, and workout history and exercise '
+          'progression are kept.',
+      confirmLabel: 'Reset',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await ref.read(repositoryProvider).resetDefaultRoutines();
+      if (!mounted) return;
+      ref.read(routineVersionProvider.notifier).bump();
+      ref.read(exerciseVersionProvider.notifier).bump();
+      Haptics.success();
+      showAppSnackBar(
+        context,
+        const SnackBar(content: Text('Default routines restored.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      showErrorSnackBar(
+        context,
+        SnackBar(content: Text('Could not reset routines: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: const Icon(PhosphorIconsRegular.arrowCounterClockwise),
+      title: const Text('Reset default routines'),
+      subtitle: const Text(
+        'Restore the starter routines and Session P/Q templates. Your own '
+        'routines and history stay as they are.',
+      ),
+      trailing: _busy
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : null,
+      enabled: !_busy,
+      onTap: _busy ? null : _reset,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+    );
+  }
+}
+
 class _HealthConnectCard extends ConsumerStatefulWidget {
   const _HealthConnectCard();
 
@@ -370,12 +671,15 @@ class _HealthConnectCardState extends ConsumerState<_HealthConnectCard> {
           .setLastHealthSyncAt(result.syncedAt);
       if (!mounted) return;
       Haptics.success();
+      final retryNote = result.failedCount > 0
+          ? ' ${result.failedCount} failed and will retry next sync.'
+          : '';
       showAppSnackBar(
         context,
         SnackBar(
           content: Text(
             'Synced ${result.weightsWritten} weigh-ins and '
-            '${result.workoutsWritten} workouts.',
+            '${result.workoutsWritten} workouts.$retryNote',
           ),
         ),
       );
@@ -806,7 +1110,9 @@ class _Segmented<T> extends StatelessWidget {
                       onChanged(option.value);
                     },
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 160),
                       curve: Curves.easeOutCubic,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 4,
@@ -869,6 +1175,134 @@ class _Segmented<T> extends StatelessWidget {
 }
 
 /// The real version and build number, read from the installed package.
+class _HowItWorksSheet extends StatelessWidget {
+  const _HowItWorksSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final tokens = theme.extension<OverloadTokens>();
+    final steps = <({IconData icon, String title, String body})>[
+      (
+        icon: PhosphorIconsFill.play,
+        title: 'Pick a workout',
+        body:
+            'Today recommends the next routine in your rotation and shows '
+            'the target load, reps and effort for every set.',
+      ),
+      (
+        icon: PhosphorIconsRegular.listChecks,
+        title: 'Log each set',
+        body:
+            'Enter the weight once. Log the reps you actually did and how '
+            'many reps you left in reserve (RIR).',
+      ),
+      (
+        icon: PhosphorIconsRegular.trendUp,
+        title: 'Targets update',
+        body:
+            'Finish the workout and Overload recalculates the next load from '
+            'what you lifted — no manual target entry.',
+      ),
+    ];
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          8,
+          20,
+          20 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    PhosphorIconsFill.lightning,
+                    size: 20,
+                    color: scheme.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'How Overload works',
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              for (final step in steps)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 9),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: tokens?.well ?? scheme.surfaceContainerLowest,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: scheme.outlineVariant),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(step.icon, size: 18, color: scheme.secondary),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              step.title,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              step.body,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                                height: 1.4,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 4),
+              Text(
+                'Weights are in kilograms. Barbell weights count plates only; '
+                'the bar is ignored.',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Got it'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _VersionIndicator extends StatefulWidget {
   const _VersionIndicator();
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show Color;
 
 import 'package:audioplayers/audioplayers.dart';
@@ -55,6 +56,19 @@ class NotificationService {
 
   bool _initialized = false;
   Future<void>? _initializing;
+
+  /// Rest schedule/cancel calls are serialized and tagged with a sequence so
+  /// a stale schedule cannot land after a newer cancel/schedule request, and
+  /// a stale completion never cancels the newest notification.
+  int _restOpSequence = 0;
+  Future<void> _restOpQueue = Future<void>.value();
+
+  Future<void> _serializeRestOp(Future<void> Function() op) {
+    final next = _restOpQueue.then((_) => op());
+    // Keep the queue alive even if one operation fails.
+    _restOpQueue = next.catchError((_) {});
+    return next;
+  }
 
   void Function(String actionId)? _onRestAction;
   final List<String> _pendingRestActions = <String>[];
@@ -168,58 +182,67 @@ class NotificationService {
     required String exerciseName,
   }) async {
     if (duration <= Duration.zero) return;
-    await initialize();
-    if (!_initialized) return;
-    try {
-      await _plugin.cancel(id: _restNotificationId);
-      final scheduled = tz.TZDateTime.now(tz.local).add(duration);
-      await _plugin.zonedSchedule(
-        id: _restNotificationId,
-        scheduledDate: scheduled,
-        notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'rest_timer',
-            'Rest timer',
-            channelDescription: 'Alerts you when your rest is over',
-            importance: Importance.high,
-            priority: Priority.high,
-            enableVibration: true,
-            category: AndroidNotificationCategory.reminder,
-            color: Color(0xFF3B82F6),
-            actions: [
-              AndroidNotificationAction(
-                restActionStartNextSet,
-                'Next set',
-                showsUserInterface: true,
-              ),
-              AndroidNotificationAction(
-                restActionSnooze30,
-                '+30s',
-                showsUserInterface: true,
-              ),
-            ],
+    final requestId = ++_restOpSequence;
+    await _serializeRestOp(() async {
+      if (requestId != _restOpSequence) return;
+      await initialize();
+      if (!_initialized || requestId != _restOpSequence) return;
+      try {
+        await _plugin.cancel(id: _restNotificationId);
+        if (requestId != _restOpSequence) return;
+        final scheduled = tz.TZDateTime.now(tz.local).add(duration);
+        await _plugin.zonedSchedule(
+          id: _restNotificationId,
+          scheduledDate: scheduled,
+          notificationDetails: const NotificationDetails(
+            android: AndroidNotificationDetails(
+              'rest_timer',
+              'Rest timer',
+              channelDescription: 'Alerts you when your rest is over',
+              importance: Importance.high,
+              priority: Priority.high,
+              enableVibration: true,
+              category: AndroidNotificationCategory.reminder,
+              color: Color(0xFF3B82F6),
+              actions: [
+                AndroidNotificationAction(
+                  restActionStartNextSet,
+                  'Next set',
+                  showsUserInterface: true,
+                ),
+                AndroidNotificationAction(
+                  restActionSnooze30,
+                  '+30s',
+                  showsUserInterface: true,
+                ),
+              ],
+            ),
           ),
-        ),
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        title: 'Rest complete',
-        body: 'Time for your next set of $exerciseName.',
-        payload: restPayload,
-      );
-    } catch (error) {
-      debugPrint('Could not schedule rest notification: $error');
-    }
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          title: 'Rest complete',
+          body: 'Time for your next set of $exerciseName.',
+          payload: restPayload,
+        );
+      } catch (error) {
+        debugPrint('Could not schedule rest notification: $error');
+      }
+    });
   }
 
   Future<void> cancelRestDone() async {
-    // If initialization began in the background, wait for it before canceling
-    // so a pending schedule cannot land after the workout has ended.
-    final pending = _initializing;
-    if (pending != null) await pending;
-    if (!_initialized) return;
-    try {
-      await _plugin.cancel(id: _restNotificationId);
-    } catch (error) {
-      debugPrint('Could not cancel rest notification: $error');
-    }
+    final requestId = ++_restOpSequence;
+    await _serializeRestOp(() async {
+      if (requestId != _restOpSequence) return;
+      // If initialization began in the background, wait for it before
+      // canceling so a pending schedule cannot land after the workout ended.
+      final pending = _initializing;
+      if (pending != null) await pending;
+      if (!_initialized || requestId != _restOpSequence) return;
+      try {
+        await _plugin.cancel(id: _restNotificationId);
+      } catch (error) {
+        debugPrint('Could not cancel rest notification: $error');
+      }
+    });
   }
 }

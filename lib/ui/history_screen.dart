@@ -17,6 +17,7 @@ import '../state/providers.dart';
 import 'session_detail_screen.dart';
 import 'widgets/bottom_insets.dart';
 import 'widgets/common.dart';
+import 'widgets/skeleton.dart';
 import 'widgets/focus_controls.dart';
 import 'widgets/horizontal_edge_fade.dart';
 import 'widgets/tactile.dart';
@@ -48,34 +49,40 @@ class _HistoryBodyState extends ConsumerState<HistoryBody> {
   bool _loadingMore = false;
   bool _loadAttempted = false;
   bool _hasMore = false;
+  int _loadGeneration = 0;
 
   void _resetPages() {
+    _loadGeneration++;
     _older.clear();
     _loadAttempted = false;
     _hasMore = false;
+    _loadingMore = false;
   }
 
   Future<void> _loadMore(List<WorkoutSummary> current) async {
     if (_loadingMore || current.isEmpty) return;
+    final generation = _loadGeneration;
     setState(() => _loadingMore = true);
     try {
       final page = await ref
           .read(repositoryProvider)
           .getRecentWorkouts(limit: 60, before: current.last.date);
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _older.addAll(page);
         _loadAttempted = true;
         _hasMore = page.length == 60;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       showErrorSnackBar(
         context,
         SnackBar(content: Text('Could not load older workouts: $error')),
       );
     } finally {
-      if (mounted) setState(() => _loadingMore = false);
+      if (mounted && generation == _loadGeneration) {
+        setState(() => _loadingMore = false);
+      }
     }
   }
 
@@ -91,7 +98,7 @@ class _HistoryBodyState extends ConsumerState<HistoryBody> {
     final hasMore = _loadAttempted ? _hasMore : firstPage.length >= 60;
 
     return history.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => const ScreenSkeleton(header: false, rows: 6),
       error: (error, _) => ErrorState(
         error: error,
         onRetry: () => ref.invalidate(historyProvider),
@@ -272,10 +279,10 @@ class _HistoryCalendarState extends State<_HistoryCalendar> {
     final today = DateTime(now.year, now.month, now.day);
     final isCurrentMonth = _month.year == now.year && _month.month == now.month;
 
-    final byDay = <String, WorkoutDateEntry>{};
+    final byDay = <String, List<WorkoutDateEntry>>{};
     for (final entry in widget.dates) {
       final key = '${entry.date.year}-${entry.date.month}-${entry.date.day}';
-      byDay.putIfAbsent(key, () => entry);
+      byDay.putIfAbsent(key, () => []).add(entry);
     }
 
     final leadingBlanks = DateTime(_month.year, _month.month, 1).weekday - 1;
@@ -363,8 +370,8 @@ class _HistoryCalendarState extends State<_HistoryCalendar> {
               final day = index - leadingBlanks + 1;
               final date = DateTime(_month.year, _month.month, day);
               final key = '${date.year}-${date.month}-${date.day}';
-              final entry = byDay[key];
-              final isWorkout = entry != null;
+              final dayEntries = byDay[key] ?? const <WorkoutDateEntry>[];
+              final isWorkout = dayEntries.isNotEmpty;
               final isToday = date == today;
               final circle = Container(
                 width: 44,
@@ -384,25 +391,101 @@ class _HistoryCalendarState extends State<_HistoryCalendar> {
                         ),
                       )
                     : null,
-                child: Text(
-                  '$day',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: isWorkout ? Colors.white : scheme.onSurface,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Text(
+                      '$day',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: isWorkout ? Colors.white : scheme.onSurface,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    if (dayEntries.length > 1)
+                      Positioned(
+                        right: 1,
+                        bottom: 0,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          constraints: const BoxConstraints(minWidth: 14),
+                          height: 14,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: scheme.onPrimary,
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                          child: Text(
+                            '${dayEntries.length}',
+                            style: TextStyle(
+                              fontFamily: AppTheme.monoFontFamily,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                              color: scheme.primary,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               );
               if (!isWorkout) return Center(child: circle);
-              return InkWell(
-                customBorder: const CircleBorder(),
-                onTap: () => Navigator.of(context).push(
+              void openEntry(WorkoutDateEntry entry) {
+                Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) =>
                         SessionDetailScreen(sessionId: entry.sessionId),
                   ),
+                );
+              }
+
+              return Semantics(
+                button: true,
+                label: dayEntries.length == 1
+                    ? 'Open workout on day $day'
+                    : 'Open ${dayEntries.length} workouts on day $day',
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () {
+                    if (dayEntries.length == 1) {
+                      openEntry(dayEntries.first);
+                      return;
+                    }
+                    showModalBottomSheet<void>(
+                      context: context,
+                      builder: (sheetContext) => SafeArea(
+                        child: ListView(
+                          shrinkWrap: true,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                              child: Text(
+                                '${dayEntries.length} workouts on '
+                                '${formatDay(date)}',
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            for (final entry in dayEntries)
+                              ListTile(
+                                leading: const Icon(
+                                  PhosphorIconsRegular.clockCounterClockwise,
+                                ),
+                                title: Text(formatTime(entry.date)),
+                                subtitle: const Text('Open workout'),
+                                onTap: () {
+                                  Navigator.pop(sheetContext);
+                                  openEntry(entry);
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                  child: Center(child: circle),
                 ),
-                child: Center(child: circle),
               );
             },
           ),
@@ -446,7 +529,7 @@ class _VolumeLandmarksCard extends ConsumerWidget {
 
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final rows = entries.take(8).toList();
+    final rows = entries;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -580,6 +663,7 @@ class _LogWeightDialogState extends ConsumerState<_LogWeightDialog> {
   late final TextEditingController _controller = TextEditingController(
     text: widget.latestWeight == null ? '' : formatWeight(widget.latestWeight),
   );
+  bool _saving = false;
 
   @override
   void dispose() {
@@ -588,10 +672,11 @@ class _LogWeightDialogState extends ConsumerState<_LogWeightDialog> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     final parsed = double.tryParse(
       _controller.text.trim().replaceAll(',', '.'),
     );
-    if (parsed == null || parsed <= 20 || parsed >= 500) {
+    if (parsed == null || parsed < 20 || parsed > 500) {
       if (mounted) {
         showErrorSnackBar(
           context,
@@ -602,15 +687,18 @@ class _LogWeightDialogState extends ConsumerState<_LogWeightDialog> {
       }
       return;
     }
+    setState(() => _saving = true);
     try {
       await ref
           .read(repositoryProvider)
           .addBodyweightEntry(date: DateTime.now(), weightKg: parsed);
+      if (!mounted) return;
       ref.invalidate(bodyweightProvider);
       Haptics.success();
-      if (mounted) Navigator.pop(context);
+      Navigator.pop(context);
     } catch (error) {
       if (mounted) {
+        setState(() => _saving = false);
         showErrorSnackBar(
           context,
           SnackBar(content: Text('Could not save weight: $error')),
@@ -633,10 +721,13 @@ class _LogWeightDialogState extends ConsumerState<_LogWeightDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: _saving ? null : () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        FilledButton(onPressed: _save, child: const Text('Save')),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: const Text('Save'),
+        ),
       ],
     );
   }
@@ -678,7 +769,14 @@ class _BodyCard extends ConsumerWidget {
     double? latestWeight,
   ) async {
     try {
-      final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        // Photos are only ever shown at card size: cap the stored file so a
+        // 12 MP camera shot never lands in the image cache at full size.
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 88,
+      );
       if (picked == null || !context.mounted) return;
       await ref
           .read(repositoryProvider)
@@ -687,6 +785,7 @@ class _BodyCard extends ConsumerWidget {
             date: DateTime.now(),
             weightKg: latestWeight,
           );
+      if (!context.mounted) return;
       ref.invalidate(progressPhotosProvider);
     } catch (error) {
       if (context.mounted) {
@@ -724,6 +823,7 @@ class _BodyCard extends ConsumerWidget {
               ),
               child: Image.file(
                 File(path),
+                cacheWidth: 1080,
                 fit: BoxFit.contain,
                 errorBuilder: (context, error, stackTrace) => Container(
                   height: 120,
@@ -759,11 +859,21 @@ class _BodyCard extends ConsumerWidget {
               foregroundColor: scheme.onError,
             ),
             onPressed: () async {
+              final confirmed = await confirmAction(
+                dialogContext,
+                title: 'Delete photo?',
+                message:
+                    'This permanently removes the progress photo from this '
+                    'device.',
+                confirmLabel: 'Delete',
+                destructive: true,
+              );
+              if (confirmed != true || !dialogContext.mounted) return;
               try {
                 await ref
                     .read(repositoryProvider)
                     .deleteProgressPhoto(photo.id);
-                ref.invalidate(progressPhotosProvider);
+                if (context.mounted) ref.invalidate(progressPhotosProvider);
                 if (dialogContext.mounted) Navigator.pop(dialogContext);
               } catch (error) {
                 if (dialogContext.mounted) {
@@ -799,7 +909,7 @@ class _BodyCard extends ConsumerWidget {
 
     final sorted = [...photos]..sort((a, b) => b.date.compareTo(a.date));
     return FutureBuilder<Directory>(
-      future: ref.read(repositoryProvider).progressPhotosDirectory,
+      future: ref.watch(progressPhotosDirectoryProvider.future),
       builder: (context, snapshot) {
         final directory = snapshot.data;
         if (snapshot.hasError) return const SizedBox.shrink();
@@ -835,6 +945,9 @@ class _BodyCard extends ConsumerWidget {
                             File(_joinPath(directory, sorted[i].fileName)),
                             width: 72,
                             height: 72,
+                            cacheWidth:
+                                (72 * MediaQuery.devicePixelRatioOf(context))
+                                    .round(),
                             fit: BoxFit.cover,
                             errorBuilder: (context, error, stackTrace) =>
                                 Container(
@@ -946,8 +1059,8 @@ class _BodyCard extends ConsumerWidget {
       subtext = null;
     } else {
       final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      final loggedDay = DateTime(
+      final today = DateTime.utc(now.year, now.month, now.day);
+      final loggedDay = DateTime.utc(
         latest.date.year,
         latest.date.month,
         latest.date.day,
@@ -1533,6 +1646,7 @@ class _PhotoCompareDialogState extends State<_PhotoCompareDialog> {
               width: double.infinity,
               child: Image.file(
                 File(_joinPhotoPath(widget.directory, photo.fileName)),
+                cacheWidth: 720,
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) => Container(
                   height: 200,
@@ -1615,6 +1729,9 @@ class _PhotoCompareDialogState extends State<_PhotoCompareDialog> {
                                   widget.photos[i].fileName,
                                 ),
                               ),
+                              cacheWidth:
+                                  (56 * MediaQuery.devicePixelRatioOf(context))
+                                      .round(),
                               fit: BoxFit.cover,
                               errorBuilder: (context, error, stackTrace) =>
                                   Container(
@@ -1753,37 +1870,43 @@ class _HistoryTile extends StatelessWidget {
           padding: const EdgeInsets.all(14),
           child: Row(
             children: [
-              Container(
-                width: 44,
-                constraints: const BoxConstraints(minHeight: 44),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainer,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      formatMonth(
-                        summary.date,
-                      ).split(' ').first.substring(0, 3),
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w700,
-                        height: 1.1,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+              Hero(
+                tag: 'session-badge-${summary.sessionId}',
+                child: Material(
+                  color: Colors.transparent,
+                  child: Container(
+                    width: 44,
+                    constraints: const BoxConstraints(minHeight: 44),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainer,
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    Text(
-                      '${summary.date.day}',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        height: 1.1,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          formatMonth(
+                            summary.date,
+                          ).split(' ').first.substring(0, 3),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w700,
+                            height: 1.1,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        Text(
+                          '${summary.date.day}',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            height: 1.1,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -1816,6 +1939,16 @@ class _HistoryTile extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 4),
+              if (summary.prCount > 0) ...[
+                InfoPill(
+                  label: summary.prCount == 1
+                      ? '1 PR'
+                      : '${summary.prCount} PRs',
+                  icon: PhosphorIconsRegular.trophy,
+                  color: scheme.primary,
+                ),
+                const SizedBox(width: 4),
+              ],
               Icon(
                 PhosphorIconsRegular.caretRight,
                 color: scheme.onSurfaceVariant,

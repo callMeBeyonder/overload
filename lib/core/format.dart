@@ -7,6 +7,7 @@ import '../domain/models.dart';
 String formatWeight(double? weight) {
   if (weight == null) return '—';
   final fixed = weight.toStringAsFixed(2);
+  if (fixed == '-0.00') return '0';
   return fixed.replaceFirst(RegExp(r'\.?0+$'), '');
 }
 
@@ -23,6 +24,9 @@ String formatVolume(double volume) {
 
 String formatCompactNumber(num value) => NumberFormat.compact().format(value);
 
+/// Full precision with thousands separators: 1120 -> "1,120".
+String formatCount(num value) => NumberFormat.decimalPattern().format(value);
+
 String formatClock(Duration duration) {
   final totalSeconds = duration.inSeconds < 0 ? 0 : duration.inSeconds;
   final hours = totalSeconds ~/ 3600;
@@ -37,7 +41,7 @@ String formatClock(Duration duration) {
 }
 
 String formatDuration(Duration duration) {
-  if (duration.inSeconds <= 0) return '—';
+  if (duration.inMilliseconds <= 0) return '—';
   final minutes = duration.inMinutes;
   if (minutes < 1) return '<1 min';
   if (minutes < 60) return '$minutes min';
@@ -61,9 +65,9 @@ String formatMonth(DateTime date) => DateFormat('MMMM yyyy').format(date);
 
 String relativeDay(DateTime date) {
   final now = DateTime.now();
-  final today = DateTime(now.year, now.month, now.day);
-  final day = DateTime(date.year, date.month, date.day);
-  final difference = today.difference(day).inDays;
+  final todayUtc = DateTime.utc(now.year, now.month, now.day);
+  final dayUtc = DateTime.utc(date.year, date.month, date.day);
+  final difference = todayUtc.difference(dayUtc).inDays;
   if (difference == 0) return 'Today';
   if (difference == 1) return 'Yesterday';
   if (difference > 1 && difference < 7) return '$difference days ago';
@@ -145,6 +149,7 @@ String? platesPerSideSummary(BarbellLoadLadder ladder, double? weight) {
 }
 
 String formatWeightDelta(double weight) {
-  final sign = weight >= 0 ? '+' : '';
-  return '$sign${formatWeight(weight)}';
+  final normalized = formatWeight(weight);
+  final sign = weight > 0 ? '+' : '';
+  return '$sign$normalized';
 }

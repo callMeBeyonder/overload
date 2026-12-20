@@ -3,16 +3,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/phosphor_icons.dart';
 
 import '../core/format.dart';
+import '../core/haptics.dart';
 import '../domain/autoprogression.dart';
 import '../domain/equipment.dart';
 import '../domain/models.dart';
 import '../state/providers.dart';
+import 'active_workout_screen.dart';
 import 'progress_screen.dart';
 import 'widgets/auto_explanation_sheet.dart';
 import 'widgets/block_pill.dart';
 import 'widgets/bottom_insets.dart';
 import 'widgets/common.dart';
 import 'widgets/focus_controls.dart';
+import 'widgets/skeleton.dart';
 import 'widgets/tactile.dart';
 
 class SessionDetailScreen extends ConsumerWidget {
@@ -26,7 +29,7 @@ class SessionDetailScreen extends ConsumerWidget {
       case EquipmentType.barbell:
         if (weight == null) return '—';
         if (weight <= 0) return 'Empty bar';
-        return '${formatWeight(weight)} kg plates';
+        return '${formatWeight(weight)} kg';
       case EquipmentType.dumbbell:
         if (weight == null) return '—';
         if (weight <= 0) return 'Bodyweight';
@@ -52,7 +55,7 @@ class SessionDetailScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(detail.value?.routineName ?? 'Workout')),
       body: detail.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const ScreenSkeleton(header: false, rows: 3),
         error: (error, _) => ErrorState(
           error: error,
           onRetry: () => ref.invalidate(sessionDetailProvider(sessionId)),
@@ -101,18 +104,24 @@ class SessionDetailScreen extends ConsumerWidget {
                   children: [
                     Row(
                       children: [
-                        Container(
-                          width: 46,
-                          height: 46,
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.primary,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(
-                            session.isFinished
-                                ? PhosphorIconsBold.check
-                                : PhosphorIconsRegular.timer,
-                            color: theme.colorScheme.onPrimary,
+                        Hero(
+                          tag: 'session-badge-${session.id}',
+                          child: Material(
+                            color: Colors.transparent,
+                            child: Container(
+                              width: 46,
+                              height: 46,
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.primary,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                session.isFinished
+                                    ? PhosphorIconsBold.check
+                                    : PhosphorIconsRegular.timer,
+                                color: theme.colorScheme.onPrimary,
+                              ),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -170,6 +179,16 @@ class SessionDetailScreen extends ConsumerWidget {
                         ),
                       ],
                     ),
+                    if (session.isFinished && session.routineId != null) ...[
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        width: double.infinity,
+                        child: _RepeatWorkoutButton(
+                          routineId: session.routineId!,
+                          routineName: data.routineName,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -205,6 +224,68 @@ class SessionDetailScreen extends ConsumerWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// Starts a fresh session from the same routine as the workout being viewed.
+/// If the routine was deleted or emptied, reports the reason instead of
+/// navigating into a broken screen.
+class _RepeatWorkoutButton extends ConsumerStatefulWidget {
+  const _RepeatWorkoutButton({required this.routineId, this.routineName});
+
+  final int routineId;
+  final String? routineName;
+
+  @override
+  ConsumerState<_RepeatWorkoutButton> createState() =>
+      _RepeatWorkoutButtonState();
+}
+
+class _RepeatWorkoutButtonState extends ConsumerState<_RepeatWorkoutButton> {
+  bool _busy = false;
+
+  Future<void> _start() async {
+    if (_busy) return;
+    Haptics.medium();
+    setState(() => _busy = true);
+    try {
+      final sessionId = await ref
+          .read(repositoryProvider)
+          .startWorkout(widget.routineId);
+      if (!mounted) return;
+      ref.read(workoutVersionProvider.notifier).bump();
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => ActiveWorkoutScreen(sessionId: sessionId),
+        ),
+      );
+      if (!mounted) return;
+      ref.read(workoutVersionProvider.notifier).bump();
+    } catch (error) {
+      if (!mounted) return;
+      showErrorSnackBar(
+        context,
+        SnackBar(content: Text('Could not start workout: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FilledButton.tonalIcon(
+      onPressed: _busy ? null : _start,
+      style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+      icon: _busy
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(PhosphorIconsRegular.repeat, size: 18),
+      label: const Text('Repeat workout'),
     );
   }
 }

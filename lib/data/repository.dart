@@ -29,6 +29,7 @@ class ExerciseDraft {
     this.notes,
     this.profileKind,
     this.metricType = MetricType.loadReps,
+    this.motionOverride,
   });
 
   final String name;
@@ -44,6 +45,9 @@ class ExerciseDraft {
   /// Explicit progression classification, or null for name inference.
   final String? profileKind;
   final String metricType;
+
+  /// Explicit animation template, or null for name inference.
+  final String? motionOverride;
 }
 
 /// Display summary for one routine in list rows: exercise names in order
@@ -156,12 +160,18 @@ class GymRepository {
   static const equipmentKey = 'equipment';
   static const defaultRestKey = 'default_rest_seconds';
   static const changelogSeenVersionKey = 'changelog_seen_version';
+  static const onboardingSeenKey = 'onboarding_v1_seen';
   static const healthConnectKey = 'health_connect_enabled';
   static const healthLastSyncKey = 'health_last_sync_at';
+  static const healthSyncedWeightIdsKey = 'health_synced_weight_ids';
+  static const healthSyncedSessionIdsKey = 'health_synced_session_ids';
 
   Future<void> initialize() async {
     await seedIfNeeded(db);
+    await ensureRoutineTemplateKeysIfNeeded(db);
     await ensurePlanIfNeeded(db);
+    await ensurePlanV2IfNeeded(db);
+    await ensurePlanV3IfNeeded(db);
     await ensureNippardProgramsIfNeeded(db);
     await ensureFitnessFaqProgramsIfNeeded(db);
   }
@@ -222,6 +232,15 @@ class GymRepository {
     await _setSetting(notificationsKey, enabled ? 'true' : 'false');
   }
 
+  /// Whether the first-run welcome card on Today has been dismissed.
+  Future<bool> getOnboardingSeen() async {
+    return (await _getSetting(onboardingSeenKey)) == 'true';
+  }
+
+  Future<void> setOnboardingSeen() async {
+    await _setSetting(onboardingSeenKey, 'true');
+  }
+
   Future<bool> getHealthConnectEnabled() async {
     return (await _getSetting(healthConnectKey)) == 'true';
   }
@@ -239,6 +258,41 @@ class GymRepository {
   Future<void> setHealthLastSyncAt(DateTime at) async {
     await _setSetting(healthLastSyncKey, '${at.millisecondsSinceEpoch}');
   }
+
+  Future<Set<int>> _getIntSetSetting(String key) async {
+    final raw = await _getSetting(key);
+    if (raw == null || raw.isEmpty) return <int>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return {
+          for (final value in decoded)
+            if (value is num) value.toInt(),
+        };
+      }
+    } catch (_) {
+      // Treat corrupt state as empty; idempotent client record ids make a
+      // full resync safe.
+    }
+    return <int>{};
+  }
+
+  Future<void> _setIntSetSetting(String key, Set<int> values) async {
+    final sorted = values.toList()..sort();
+    await _setSetting(key, jsonEncode(sorted));
+  }
+
+  Future<Set<int>> getHealthSyncedWeightIds() =>
+      _getIntSetSetting(healthSyncedWeightIdsKey);
+
+  Future<void> setHealthSyncedWeightIds(Set<int> ids) =>
+      _setIntSetSetting(healthSyncedWeightIdsKey, ids);
+
+  Future<Set<int>> getHealthSyncedSessionIds() =>
+      _getIntSetSetting(healthSyncedSessionIdsKey);
+
+  Future<void> setHealthSyncedSessionIds(Set<int> ids) =>
+      _setIntSetSetting(healthSyncedSessionIdsKey, ids);
 
   Future<int> getDefaultRestSeconds() async {
     final raw = await _getSetting(defaultRestKey);
@@ -303,6 +357,7 @@ class GymRepository {
       notes: row.notes,
       archived: row.archived,
       profileKind: row.profileKind,
+      motionOverride: row.motionOverride,
       // Normalize the DB default ('load_reps') to the domain constant.
       metricType: row.metricType == 'load_reps'
           ? MetricType.loadReps
@@ -340,6 +395,7 @@ class GymRepository {
     return WorkoutSession(
       id: row.id,
       routineId: row.routineId,
+      routineName: row.routineName,
       blockId: row.blockId,
       blockWeek: row.blockWeek,
       startedAt: row.startedAt,
@@ -428,7 +484,11 @@ class GymRepository {
       startedAt: row.startedAt,
       lengthWeeks: row.lengthWeeks,
       deloadWeek: row.deloadWeek,
-      rirRamp: normalizeRirRamp(_decodeInts(row.rirRampJson), row.lengthWeeks),
+      rirRamp: normalizeRirRamp(
+        _decodeInts(row.rirRampJson),
+        row.lengthWeeks,
+        deloadWeek: row.deloadWeek,
+      ),
       pausedAt: row.pausedAt,
       pausedWeek: row.pausedWeek,
       completedAt: row.completedAt,
@@ -559,54 +619,57 @@ class GymRepository {
     return block.contextFor(block.weekFor(at));
   }
 
-  Future<TrainingBlock> startNewBlock({
-    int lengthWeeks = 6,
-    DateTime? now,
-  }) async {
+  Future<TrainingBlock> startNewBlock({int lengthWeeks = 6, DateTime? now}) {
     final at = now ?? DateTime.now();
     final length = lengthWeeks.clamp(4, 8).toInt();
-    final previous = await getActiveBlock();
-    if (previous != null) {
-      await (db.update(db.trainingBlocks)
-            ..where((table) => table.id.equals(previous.id)))
-          .write(TrainingBlocksCompanion(completedAt: Value(at)));
-    }
-    return _insertBlock(
-      startedAt: at,
-      lengthWeeks: length,
-      name: await _nextBlockName(),
-    );
+    return db.transaction(() async {
+      final previous = await getActiveBlock();
+      if (previous != null) {
+        await (db.update(db.trainingBlocks)
+              ..where((table) => table.id.equals(previous.id)))
+            .write(TrainingBlocksCompanion(completedAt: Value(at)));
+      }
+      return _insertBlock(
+        startedAt: at,
+        lengthWeeks: length,
+        name: await _nextBlockName(),
+      );
+    });
   }
 
   Future<void> pauseActiveBlock({DateTime? now}) async {
     final at = now ?? DateTime.now();
-    final block = await ensureActiveBlock(now: at);
-    if (block.pausedAt != null) return;
-    await (db.update(
-      db.trainingBlocks,
-    )..where((table) => table.id.equals(block.id))).write(
-      TrainingBlocksCompanion(
-        pausedAt: Value(at),
-        pausedWeek: Value(block.weekFor(at)),
-      ),
-    );
+    await db.transaction(() async {
+      final block = await _ensureActiveBlock(now: at);
+      if (block.pausedAt != null) return;
+      await (db.update(
+        db.trainingBlocks,
+      )..where((table) => table.id.equals(block.id))).write(
+        TrainingBlocksCompanion(
+          pausedAt: Value(at),
+          pausedWeek: Value(block.weekFor(at)),
+        ),
+      );
+    });
   }
 
   Future<void> resumeActiveBlock({DateTime? now}) async {
     final at = now ?? DateTime.now();
-    final block = await getActiveBlock();
-    final pausedAt = block?.pausedAt;
-    if (block == null || pausedAt == null) return;
-    final shiftedStart = block.startedAt.add(at.difference(pausedAt));
-    await (db.update(
-      db.trainingBlocks,
-    )..where((table) => table.id.equals(block.id))).write(
-      TrainingBlocksCompanion(
-        startedAt: Value(shiftedStart),
-        pausedAt: const Value(null),
-        pausedWeek: const Value(null),
-      ),
-    );
+    await db.transaction(() async {
+      final block = await getActiveBlock();
+      final pausedAt = block?.pausedAt;
+      if (block == null || pausedAt == null) return;
+      final shiftedStart = block.startedAt.add(at.difference(pausedAt));
+      await (db.update(
+        db.trainingBlocks,
+      )..where((table) => table.id.equals(block.id))).write(
+        TrainingBlocksCompanion(
+          startedAt: Value(shiftedStart),
+          pausedAt: const Value(null),
+          pausedWeek: const Value(null),
+        ),
+      );
+    });
   }
 
   Future<String> _nextBlockName() async {
@@ -655,6 +718,7 @@ class GymRepository {
             restSeconds: Value(draft.restSeconds),
             startingWeight: Value(draft.startingWeight),
             profileKind: Value(draft.profileKind),
+            motionOverride: Value(draft.motionOverride),
             notes: Value(draft.notes?.trim()),
             metricType: Value(draft.metricType),
           ),
@@ -677,6 +741,7 @@ class GymRepository {
           restSeconds: Value(draft.restSeconds),
           startingWeight: Value(draft.startingWeight),
           profileKind: Value(draft.profileKind),
+          motionOverride: Value(draft.motionOverride),
           notes: Value(draft.notes?.trim()),
           metricType: Value(draft.metricType),
         ),
@@ -717,9 +782,12 @@ class GymRepository {
   // ---------------------------------------------------------------------------
 
   Future<List<Routine>> getRoutines() async {
-    final rows = await (db.select(
-      db.routines,
-    )..orderBy([(table) => OrderingTerm.asc(table.position)])).get();
+    final rows =
+        await (db.select(db.routines)..orderBy([
+              (table) => OrderingTerm.asc(table.position),
+              (table) => OrderingTerm.asc(table.id),
+            ]))
+            .get();
     return rows.map(_mapRoutine).toList();
   }
 
@@ -731,15 +799,21 @@ class GymRepository {
   }
 
   Future<int> createRoutine(String name) async {
-    final count = await db.select(db.routines).get();
-    return db
-        .into(db.routines)
-        .insert(
-          RoutinesCompanion.insert(
-            name: name.trim(),
-            position: Value(count.length),
-          ),
-        );
+    return db.transaction(() async {
+      final rows = await db.select(db.routines).get();
+      var position = 0;
+      for (final row in rows) {
+        if (row.position >= position) position = row.position + 1;
+      }
+      return db
+          .into(db.routines)
+          .insert(
+            RoutinesCompanion.insert(
+              name: name.trim(),
+              position: Value(position),
+            ),
+          );
+    });
   }
 
   Future<void> renameRoutine(int id, String name) async {
@@ -764,6 +838,18 @@ class GymRepository {
 
   Future<void> deleteRoutine(int id) async {
     await db.transaction(() async {
+      final routineExercises = await (db.select(
+        db.routineExercises,
+      )..where((table) => table.routineId.equals(id))).get();
+      final routineExerciseIds = [for (final row in routineExercises) row.id];
+      if (routineExerciseIds.isNotEmpty) {
+        await (db.update(db.sessionExercises)..where(
+              (table) => table.routineExerciseId.isIn(routineExerciseIds),
+            ))
+            .write(
+              const SessionExercisesCompanion(routineExerciseId: Value(null)),
+            );
+      }
       await (db.update(db.workoutSessions)
             ..where((table) => table.routineId.equals(id)))
           .write(const WorkoutSessionsCompanion(routineId: Value(null)));
@@ -776,6 +862,10 @@ class GymRepository {
     });
   }
 
+  /// Restores the built-in starter routines to their shipped templates,
+  /// re-creating deleted ones. History and progression are kept.
+  Future<void> resetDefaultRoutines() => restoreDefaultRoutines(db);
+
   Future<List<RoutineExerciseView>> getRoutineExercises(int routineId) async {
     final query =
         db.select(db.routineExercises).join([
@@ -785,7 +875,10 @@ class GymRepository {
             ),
           ])
           ..where(db.routineExercises.routineId.equals(routineId))
-          ..orderBy([OrderingTerm.asc(db.routineExercises.position)]);
+          ..orderBy([
+            OrderingTerm.asc(db.routineExercises.position),
+            OrderingTerm.asc(db.routineExercises.id),
+          ]);
     final rows = await query.get();
     return rows.map((row) {
       final routineExercise = row.readTable(db.routineExercises);
@@ -810,6 +903,7 @@ class GymRepository {
         ])..orderBy([
           OrderingTerm.asc(db.routineExercises.routineId),
           OrderingTerm.asc(db.routineExercises.position),
+          OrderingTerm.asc(db.routineExercises.id),
         ]);
     final rows = await query.get();
     final byRoutine = <int, RoutineSummaryData>{};
@@ -843,7 +937,9 @@ class GymRepository {
           ..where(db.routineExercises.exerciseId.equals(exerciseId))
           ..orderBy([
             OrderingTerm.asc(db.routines.position),
+            OrderingTerm.asc(db.routines.id),
             OrderingTerm.asc(db.routineExercises.position),
+            OrderingTerm.asc(db.routineExercises.id),
           ]);
     final rows = await query.get();
     return rows.map((row) {
@@ -879,9 +975,20 @@ class GymRepository {
               db.workoutSessions.completedAt.isNotNull(),
         );
     final rows = await query.get();
+    final exerciseRows = await (db.select(
+      db.exercises,
+    )..where((table) => table.id.isIn(exerciseIds))).get();
+    final equipmentById = {
+      for (final exercise in exerciseRows) exercise.id: exercise.equipment,
+    };
     final result = <int, DateTime>{};
     for (final row in rows) {
       final sessionExercise = row.readTable(db.sessionExercises);
+      final currentEquipment = equipmentById[sessionExercise.exerciseId];
+      if (currentEquipment != null &&
+          currentEquipment != sessionExercise.equipment) {
+        continue;
+      }
       final session = row.readTable(db.workoutSessions);
       final completedAt = session.completedAt;
       if (completedAt == null) continue;
@@ -943,26 +1050,32 @@ class GymRepository {
   }) async {
     final exercise = await getExercise(exerciseId);
     if (exercise == null) throw StateError('Exercise not found');
-    final existing = await (db.select(
-      db.routineExercises,
-    )..where((table) => table.routineId.equals(routineId))).get();
-    if (existing.any((row) => row.exerciseId == exerciseId)) {
-      throw StateError('That exercise is already in this routine.');
-    }
-    return db
-        .into(db.routineExercises)
-        .insert(
-          RoutineExercisesCompanion.insert(
-            routineId: routineId,
-            exerciseId: exerciseId,
-            position: Value(existing.length),
-            sets: Value(sets ?? exercise.defaultSets),
-            repMin: Value(repMin ?? exercise.repMin),
-            repMax: Value(repMax ?? exercise.repMax),
-            restSeconds: Value(restSeconds ?? exercise.restSeconds),
-            autoWarmups: Value(autoWarmups),
-          ),
-        );
+    return db.transaction(() async {
+      final existing = await (db.select(
+        db.routineExercises,
+      )..where((table) => table.routineId.equals(routineId))).get();
+      if (existing.any((row) => row.exerciseId == exerciseId)) {
+        throw StateError('That exercise is already in this routine.');
+      }
+      var position = 0;
+      for (final row in existing) {
+        if (row.position >= position) position = row.position + 1;
+      }
+      return db
+          .into(db.routineExercises)
+          .insert(
+            RoutineExercisesCompanion.insert(
+              routineId: routineId,
+              exerciseId: exerciseId,
+              position: Value(position),
+              sets: Value(sets ?? exercise.defaultSets),
+              repMin: Value(repMin ?? exercise.repMin),
+              repMax: Value(repMax ?? exercise.repMax),
+              restSeconds: Value(restSeconds ?? exercise.restSeconds),
+              autoWarmups: Value(autoWarmups),
+            ),
+          );
+    });
   }
 
   static const Object _supersetUnset = Object();
@@ -1033,9 +1146,16 @@ class GymRepository {
   }
 
   Future<void> removeRoutineExercise(int id) async {
-    await (db.delete(
-      db.routineExercises,
-    )..where((table) => table.id.equals(id))).go();
+    await db.transaction(() async {
+      await (db.update(
+        db.sessionExercises,
+      )..where((table) => table.routineExerciseId.equals(id))).write(
+        const SessionExercisesCompanion(routineExerciseId: Value(null)),
+      );
+      await (db.delete(
+        db.routineExercises,
+      )..where((table) => table.id.equals(id))).go();
+    });
   }
 
   Future<void> moveRoutineExercise(
@@ -1047,7 +1167,10 @@ class GymRepository {
       final rows =
           await (db.select(db.routineExercises)
                 ..where((table) => table.routineId.equals(routineId))
-                ..orderBy([(table) => OrderingTerm.asc(table.position)]))
+                ..orderBy([
+                  (table) => OrderingTerm.asc(table.position),
+                  (table) => OrderingTerm.asc(table.id),
+                ]))
               .get();
       final index = rows.indexWhere((row) => row.id == routineExerciseId);
       if (index < 0) return;
@@ -1150,7 +1273,12 @@ class GymRepository {
     if (routine == null) return null;
     final block = await currentBlockContext(now: now);
     final routineExercises = await getRoutineExercises(routineId);
-    final progressRows = await db.select(db.exerciseProgressRows).get();
+    final exerciseIds = [for (final view in routineExercises) view.exercise.id];
+    final progressRows = exerciseIds.isEmpty
+        ? const <ExerciseProgressRow>[]
+        : await (db.select(
+            db.exerciseProgressRows,
+          )..where((table) => table.exerciseId.isIn(exerciseIds))).get();
     final progressByExercise = {
       for (final row in progressRows) row.exerciseId: _mapProgress(row),
     };
@@ -1241,7 +1369,7 @@ class GymRepository {
     final effectiveNow = now ?? DateTime.now();
     final daysSince = lastCompleted == null
         ? 0
-        : effectiveNow.difference(lastCompleted).inDays;
+        : wallClockDaysBetween(effectiveNow, lastCompleted);
     final reentryByCounter = (progress?.reentrySessionsRemaining ?? 0) > 0;
     final reentryByDate = lastCompleted != null && daysSince >= 8;
     final reentryMode = reentryByCounter || reentryByDate;
@@ -1436,6 +1564,7 @@ class GymRepository {
           .insert(
             WorkoutSessionsCompanion.insert(
               routineId: Value(routineId),
+              routineName: Value(preview.routine.name),
               blockId: Value<int?>(preview.block?.blockId),
               blockWeek: Value<int?>(preview.block?.week),
               startedAt: DateTime.now(),
@@ -1551,8 +1680,20 @@ class GymRepository {
     String? setType,
     double? leftWeight,
     double? rightWeight,
+    bool clearSideWeights = false,
   }) async {
+    final existing = await (db.select(
+      db.setLogs,
+    )..where((table) => table.id.equals(setId))).getSingleOrNull();
+    if (existing == null) return;
     final now = DateTime.now();
+    // Keep the original completion timestamp when an already-logged set is
+    // edited; only stamp a time when the set transitions to completed.
+    final DateTime? completedAt = !completed
+        ? null
+        : (existing.completed && existing.completedAt != null
+              ? existing.completedAt
+              : now);
     await (db.update(
       db.setLogs,
     )..where((table) => table.id.equals(setId))).write(
@@ -1574,19 +1715,45 @@ class GymRepository {
             ? const Value.absent()
             : Value(originalTargetRir),
         completed: Value(completed),
-        completedAt: completed ? Value(now) : const Value(null),
+        completedAt: Value<DateTime?>(completedAt),
         setType: setType == null ? const Value.absent() : Value(setType),
         isWarmup: setType == null
             ? const Value.absent()
             : Value(setType == 'warmup'),
-        leftWeight: leftWeight == null
-            ? const Value.absent()
-            : Value(leftWeight),
-        rightWeight: rightWeight == null
-            ? const Value.absent()
-            : Value(rightWeight),
+        leftWeight: clearSideWeights
+            ? const Value(null)
+            : (leftWeight == null ? const Value.absent() : Value(leftWeight)),
+        rightWeight: clearSideWeights
+            ? const Value(null)
+            : (rightWeight == null ? const Value.absent() : Value(rightWeight)),
       ),
     );
+    if (setType != null) {
+      // Keep warm-up sets numbered 1..k below the working block k+1..n so
+      // retyping a set never leaves gaps in working-set numbering.
+      final all =
+          await (db.select(db.setLogs)
+                ..where(
+                  (table) => table.sessionExerciseId.equals(
+                    existing.sessionExerciseId,
+                  ),
+                )
+                ..orderBy([
+                  (table) => OrderingTerm.asc(table.setNumber),
+                  (table) => OrderingTerm.asc(table.id),
+                ]))
+              .get();
+      final ordered = [
+        ...all.where((row) => row.isWarmup),
+        ...all.where((row) => !row.isWarmup),
+      ];
+      for (var index = 0; index < ordered.length; index++) {
+        final row = ordered[index];
+        if (row.setNumber == index + 1) continue;
+        await (db.update(db.setLogs)..where((table) => table.id.equals(row.id)))
+            .write(SetLogsCompanion(setNumber: Value(index + 1)));
+      }
+    }
   }
 
   ({List<(double, int)> pairs, int targetRir}) _warmupRamp({
@@ -1686,31 +1853,45 @@ class GymRepository {
     final progressByExercise = {
       for (final row in progressRows) row.exerciseId: _mapProgress(row),
     };
-    final sessionRows = await db.select(db.sessionExercises).get();
-    final sessionCounts = <int, int>{};
-    for (final row in sessionRows) {
-      sessionCounts[row.exerciseId] = (sessionCounts[row.exerciseId] ?? 0) + 1;
-    }
-    final routineRows = await db.select(db.routineExercises).get();
-    final inRoutine = {for (final row in routineRows) row.exerciseId};
+    final sessionCountQuery = db.selectOnly(db.sessionExercises)
+      ..addColumns([
+        db.sessionExercises.exerciseId,
+        db.sessionExercises.id.count(),
+      ])
+      ..groupBy([db.sessionExercises.exerciseId]);
+    final sessionCounts = <int, int>{
+      for (final row in await sessionCountQuery.get())
+        row.read(db.sessionExercises.exerciseId)!: row.read(
+          db.sessionExercises.id.count(),
+        )!,
+    };
+    final routineQuery = db.selectOnly(db.routineExercises, distinct: true)
+      ..addColumns([db.routineExercises.exerciseId]);
+    final inRoutine = <int>{
+      for (final row in await routineQuery.get())
+        row.read(db.routineExercises.exerciseId)!,
+    };
     final currentProfile = ExerciseProfile.forExercise(current);
 
     // Most recent completed session per exercise, for recency scoring.
-    final recentRows = await (db.select(db.sessionExercises).join([
-      innerJoin(
-        db.workoutSessions,
-        db.workoutSessions.id.equalsExp(db.sessionExercises.sessionId),
-      ),
-    ])..where(db.workoutSessions.completedAt.isNotNull())).get();
+    final recentQuery = db.selectOnly(db.sessionExercises)
+      ..addColumns([
+        db.sessionExercises.exerciseId,
+        db.workoutSessions.completedAt.max(),
+      ])
+      ..join([
+        innerJoin(
+          db.workoutSessions,
+          db.workoutSessions.id.equalsExp(db.sessionExercises.sessionId),
+        ),
+      ])
+      ..where(db.workoutSessions.completedAt.isNotNull())
+      ..groupBy([db.sessionExercises.exerciseId]);
     final lastTrainedByExercise = <int, DateTime>{};
-    for (final row in recentRows) {
-      final sessionExercise = row.readTable(db.sessionExercises);
-      final completedAt = row.readTable(db.workoutSessions).completedAt;
-      if (completedAt == null) continue;
-      final existing = lastTrainedByExercise[sessionExercise.exerciseId];
-      if (existing == null || completedAt.isAfter(existing)) {
-        lastTrainedByExercise[sessionExercise.exerciseId] = completedAt;
-      }
+    for (final row in await recentQuery.get()) {
+      final exerciseId = row.read(db.sessionExercises.exerciseId)!;
+      final completedAt = row.read(db.workoutSessions.completedAt.max());
+      if (completedAt != null) lastTrainedByExercise[exerciseId] = completedAt;
     }
     final now = DateTime.now();
 
@@ -1936,8 +2117,22 @@ class GymRepository {
     }
 
     final preview = await getEffectiveTarget(newExerciseId);
-    final ladder = (await getInventory()).ladderFor(replacement.equipment);
+    final inventory = await getInventory();
+    final ladder = inventory.ladderFor(replacement.equipment);
     final plannedSets = sessionExercise.plannedSets;
+    final hadWarmups = oldSets.any((set) => set.isWarmup);
+    final workingOld = oldSets.where((set) => !set.isWarmup).toList();
+    int? replacementRoutineExerciseId;
+    if (session.routineId != null) {
+      final routineExercise =
+          await (db.select(db.routineExercises)..where(
+                (table) =>
+                    table.routineId.equals(session.routineId!) &
+                    table.exerciseId.equals(newExerciseId),
+              ))
+              .getSingleOrNull();
+      replacementRoutineExerciseId = routineExercise?.id;
+    }
 
     await db.transaction(() async {
       await (db.update(
@@ -1955,16 +2150,20 @@ class GymRepository {
                 : preview.nextRirs.first,
           ),
           whyJson: Value(preview?.whyJson),
+          routineExerciseId: Value(replacementRoutineExerciseId),
         ),
       );
       await (db.delete(db.setLogs)..where(
             (table) => table.sessionExerciseId.equals(sessionExerciseId),
           ))
           .go();
+      final workingIds = <int>[];
+      double? firstWeight;
+      var firstRir = 2;
       for (var i = 0; i < plannedSets; i++) {
-        final old = i < oldSets.length
-            ? oldSets[i]
-            : (oldSets.isEmpty ? null : oldSets.last);
+        final old = i < workingOld.length
+            ? workingOld[i]
+            : (workingOld.isEmpty ? null : workingOld.last);
         double? weight;
         if (preview?.nextWeight != null) {
           weight = preview!.nextWeight;
@@ -1977,7 +2176,11 @@ class GymRepository {
         final rir = preview != null && i < preview.nextRirs.length
             ? preview.nextRirs[i]
             : (old?.targetRir ?? 2);
-        await db
+        if (i == 0) {
+          firstWeight = weight;
+          firstRir = rir;
+        }
+        final insertedId = await db
             .into(db.setLogs)
             .insert(
               SetLogsCompanion.insert(
@@ -1990,6 +2193,43 @@ class GymRepository {
                 originalTargetRir: Value(rir),
               ),
             );
+        workingIds.add(insertedId);
+      }
+      if (hadWarmups &&
+          firstWeight != null &&
+          firstWeight > 0 &&
+          workingIds.isNotEmpty) {
+        final ramp = _warmupRamp(
+          inventory: inventory,
+          equipment: replacement.equipment,
+          weight: firstWeight,
+          firstWorkingRir: firstRir,
+        );
+        final k = ramp.pairs.length;
+        if (k > 0) {
+          for (var i = 0; i < workingIds.length; i++) {
+            await (db.update(db.setLogs)
+                  ..where((table) => table.id.equals(workingIds[i])))
+                .write(SetLogsCompanion(setNumber: Value(i + 1 + k)));
+          }
+          for (var i = 0; i < k; i++) {
+            await db
+                .into(db.setLogs)
+                .insert(
+                  SetLogsCompanion.insert(
+                    sessionExerciseId: sessionExerciseId,
+                    setNumber: i + 1,
+                    targetWeight: Value(ramp.pairs[i].$1),
+                    targetReps: ramp.pairs[i].$2,
+                    targetRir: Value(ramp.targetRir),
+                    originalTargetReps: Value(ramp.pairs[i].$2),
+                    originalTargetRir: Value(ramp.targetRir),
+                    isWarmup: const Value(true),
+                    setType: const Value('warmup'),
+                  ),
+                );
+          }
+        }
       }
     });
   }
@@ -2016,7 +2256,14 @@ class GymRepository {
                 ..orderBy([(table) => OrderingTerm.asc(table.position)]))
               .get();
 
-      final progressRows = await db.select(db.exerciseProgressRows).get();
+      final sessionExerciseIds = [
+        for (final row in sessionExercises) row.exerciseId,
+      ];
+      final progressRows = sessionExerciseIds.isEmpty
+          ? const <ExerciseProgressRow>[]
+          : await (db.select(db.exerciseProgressRows)
+                  ..where((table) => table.exerciseId.isIn(sessionExerciseIds)))
+                .get();
       final progressByExercise = {
         for (final row in progressRows) row.exerciseId: _mapProgress(row),
       };
@@ -2038,6 +2285,12 @@ class GymRepository {
                   ..orderBy([(table) => OrderingTerm.asc(table.setNumber)]))
                 .get();
         final sets = setRows.map(_mapSetLog).toList();
+        // An exercise the lifter skipped (zero completed working sets) must
+        // not overwrite its existing progression, re-entry, or cooldown state.
+        final hasCompletedWorkingSet = sets.any(
+          (set) => set.completed && !set.isWarmup,
+        );
+        if (!hasCompletedWorkingSet) continue;
         final exerciseRow = await (db.select(
           db.exercises,
         )..where((table) => table.id.equals(exercise.id))).getSingleOrNull();
@@ -2065,7 +2318,7 @@ class GymRepository {
         );
         final daysSince = lastCompleted == null
             ? 0
-            : session.startedAt.difference(lastCompleted).inDays;
+            : wallClockDaysBetween(session.startedAt, lastCompleted);
         final currentReentrySessions = progress?.reentrySessionsRemaining ?? 0;
         // Re-entry has two triggers with different bookkeeping:
         // - by date: 8+ days since the last completed session. This session
@@ -2078,10 +2331,11 @@ class GymRepository {
 
         final outcome = engine.nextPrescription(
           equipment: EquipmentType.fromName(sessionExercise.equipment),
-          plannedSets: sessionExercise.plannedSets,
+          plannedSets: sets.where((set) => !set.isWarmup).length,
           repMin: sessionExercise.repMin,
           repMax: sessionExercise.repMax,
           previousWeight: sets
+              .where((set) => !set.isWarmup)
               .map((set) => set.targetWeight)
               .firstWhere((weight) => weight != null, orElse: () => null),
           previousTargetReps: sets.map((set) => set.targetReps).toList(),
@@ -2136,6 +2390,8 @@ class GymRepository {
           nextCooldown = currentCooldown > 0 ? currentCooldown - 1 : 0;
         }
 
+        final updatedAt = DateTime.now();
+        final encodedWhy = outcome.explanation.encode();
         await db
             .into(db.exerciseProgressRows)
             .insertOnConflictUpdate(
@@ -2150,10 +2406,26 @@ class GymRepository {
                 deloadCooldown: Value(nextCooldown),
                 reentrySessionsRemaining: Value(nextReentrySessions),
                 rirOverride: Value<int?>(outcome.rirOverride),
-                whyJson: Value(outcome.explanation.encode()),
-                updatedAt: DateTime.now(),
+                whyJson: Value(encodedWhy),
+                updatedAt: updatedAt,
               ),
             );
+        // Duplicate exercise rows in one session must chain off the latest
+        // progress rather than the stale pre-loop snapshot.
+        progressByExercise[exercise.id] = ExerciseProgress(
+          exerciseId: exercise.id,
+          nextWeight: outcome.nextWeight,
+          nextReps: outcome.nextReps,
+          nextRirs: outcome.nextRirs,
+          failureCount: outcome.failureCount,
+          atMaxLoad: outcome.atMaxLoad,
+          effortPhase: outcome.effortPhase,
+          deloadCooldown: nextCooldown,
+          reentrySessionsRemaining: nextReentrySessions,
+          rirOverride: outcome.rirOverride,
+          whyJson: encodedWhy,
+          updatedAt: updatedAt,
+        );
       }
 
       await (db.update(db.workoutSessions)
@@ -2219,10 +2491,10 @@ class GymRepository {
   Future<SessionDetail> getSessionDetail(int sessionId) async {
     final session = await getSession(sessionId);
     if (session == null) throw StateError('Session not found');
-    String? routineName;
+    String? routineName = session.routineName;
     if (session.routineId != null) {
       final routine = await getRoutine(session.routineId!);
-      routineName = routine?.name;
+      routineName = routine?.name ?? routineName;
     }
     final exercises = await getSessionExercises(sessionId);
     final block = session.blockId == null
@@ -2241,64 +2513,14 @@ class GymRepository {
     );
   }
 
-  /// The working sets from the most recent completed session that included
-  /// [exerciseId]. Used by the Focus screen to show "last time" context.
+  /// Latest completed session that has at least one completed non-warm-up
+  /// working set for [exerciseId], with matching equipment.
   Future<DateTime?> getLastCompletedSessionDate(
     int exerciseId, {
     DateTime? before,
   }) async {
-    final query =
-        db.select(db.workoutSessions).join([
-            innerJoin(
-              db.sessionExercises,
-              db.sessionExercises.sessionId.equalsExp(db.workoutSessions.id),
-            ),
-          ])
-          ..where(
-            db.sessionExercises.exerciseId.equals(exerciseId) &
-                db.workoutSessions.completedAt.isNotNull(),
-          )
-          ..orderBy([OrderingTerm.desc(db.workoutSessions.completedAt)])
-          ..limit(1);
-    if (before != null) {
-      query.where(db.workoutSessions.completedAt.isSmallerThanValue(before));
-    }
-    final row = await query.getSingleOrNull();
-    return row?.readTable(db.workoutSessions).completedAt;
-  }
-
-  /// The next instant any exercise can enter date-based re-entry mode.
-  ///
-  /// Uses one grouped database query rather than reading each exercise's
-  /// history separately. The app clock uses this to schedule a single refresh
-  /// at the threshold instead of polling every minute.
-  Future<DateTime?> getNextReentryBoundary({DateTime? now}) async {
-    final at = now ?? DateTime.now();
-    final latestCompletedAt = db.workoutSessions.completedAt.max();
-    final query =
-        db.selectOnly(db.sessionExercises).join([
-            innerJoin(
-              db.workoutSessions,
-              db.workoutSessions.id.equalsExp(db.sessionExercises.sessionId),
-            ),
-          ])
-          ..addColumns([db.sessionExercises.exerciseId, latestCompletedAt])
-          ..where(db.workoutSessions.completedAt.isNotNull())
-          ..groupBy([db.sessionExercises.exerciseId]);
-
-    DateTime? next;
-    for (final row in await query.get()) {
-      final completedAt = row.read(latestCompletedAt);
-      if (completedAt == null) continue;
-      final boundary = completedAt.add(const Duration(days: 8));
-      if (boundary.isAfter(at) && (next == null || boundary.isBefore(next))) {
-        next = boundary;
-      }
-    }
-    return next;
-  }
-
-  Future<List<SetLog>> getLastCompletedSets(int exerciseId) async {
+    final exercise = await getExercise(exerciseId);
+    if (exercise == null) return null;
     final query =
         db.select(db.setLogs).join([
             innerJoin(
@@ -2312,6 +2534,83 @@ class GymRepository {
           ])
           ..where(
             db.sessionExercises.exerciseId.equals(exerciseId) &
+                db.setLogs.completed.equals(true) &
+                db.setLogs.isWarmup.equals(false) &
+                db.workoutSessions.completedAt.isNotNull(),
+          )
+          ..orderBy([OrderingTerm.desc(db.workoutSessions.completedAt)]);
+    final rows = await query.get();
+    for (final row in rows) {
+      final sessionExercise = row.readTable(db.sessionExercises);
+      if (EquipmentType.fromName(sessionExercise.equipment) !=
+          exercise.equipment) {
+        continue;
+      }
+      final completedAt = row.readTable(db.workoutSessions).completedAt;
+      if (completedAt == null) continue;
+      if (before != null && !completedAt.isBefore(before)) continue;
+      return completedAt;
+    }
+    return null;
+  }
+
+  /// The next instant any exercise can enter date-based re-entry mode.
+  ///
+  /// Uses one grouped database query rather than reading each exercise's
+  /// history separately. The app clock uses this to schedule a single refresh
+  /// at the threshold instead of polling every minute.
+  Future<DateTime?> getNextReentryBoundary({DateTime? now}) async {
+    final at = now ?? DateTime.now();
+    final latestCompletedAt = db.workoutSessions.completedAt.max();
+    final query =
+        db.selectOnly(db.setLogs).join([
+            innerJoin(
+              db.sessionExercises,
+              db.sessionExercises.id.equalsExp(db.setLogs.sessionExerciseId),
+            ),
+            innerJoin(
+              db.workoutSessions,
+              db.workoutSessions.id.equalsExp(db.sessionExercises.sessionId),
+            ),
+          ])
+          ..addColumns([db.sessionExercises.exerciseId, latestCompletedAt])
+          ..where(
+            db.setLogs.completed.equals(true) &
+                db.setLogs.isWarmup.equals(false) &
+                db.workoutSessions.completedAt.isNotNull(),
+          )
+          ..groupBy([db.sessionExercises.exerciseId]);
+
+    DateTime? next;
+    for (final row in await query.get()) {
+      final completedAt = row.read(latestCompletedAt);
+      if (completedAt == null) continue;
+      final boundary = wallClockAddDays(completedAt, 8);
+      if (boundary.isAfter(at) && (next == null || boundary.isBefore(next))) {
+        next = boundary;
+      }
+    }
+    return next;
+  }
+
+  Future<List<SetLog>> getLastCompletedSets(int exerciseId) async {
+    final exercise = await getExercise(exerciseId);
+    if (exercise == null) return const [];
+    final query =
+        db.select(db.setLogs).join([
+            innerJoin(
+              db.sessionExercises,
+              db.sessionExercises.id.equalsExp(db.setLogs.sessionExerciseId),
+            ),
+            innerJoin(
+              db.workoutSessions,
+              db.workoutSessions.id.equalsExp(db.sessionExercises.sessionId),
+            ),
+          ])
+          ..where(
+            db.sessionExercises.exerciseId.equals(exerciseId) &
+                db.setLogs.completed.equals(true) &
+                db.setLogs.isWarmup.equals(false) &
                 db.workoutSessions.completedAt.isNotNull(),
           )
           ..orderBy([
@@ -2319,12 +2618,25 @@ class GymRepository {
             OrderingTerm.asc(db.setLogs.setNumber),
           ]);
     final rows = await query.get();
-    if (rows.isEmpty) return const [];
-    final latestExerciseId = rows.first.readTable(db.sessionExercises).id;
+    int? latestExerciseId;
+    for (final row in rows) {
+      final sessionExercise = row.readTable(db.sessionExercises);
+      if (EquipmentType.fromName(sessionExercise.equipment) !=
+          exercise.equipment) {
+        continue;
+      }
+      latestExerciseId = sessionExercise.id;
+      break;
+    }
+    if (latestExerciseId == null) return const [];
+    final latestId = latestExerciseId;
     final setRows =
         await (db.select(db.setLogs)
               ..where(
-                (table) => table.sessionExerciseId.equals(latestExerciseId),
+                (table) =>
+                    table.sessionExerciseId.equals(latestId) &
+                    table.completed.equals(true) &
+                    table.isWarmup.equals(false),
               )
               ..orderBy([(table) => OrderingTerm.asc(table.setNumber)]))
             .get();
@@ -2412,20 +2724,42 @@ class GymRepository {
     }
 
     final result = <WorkoutSummary>[];
-    for (final sessionRow in sessionRows) {
+    final bestE1RmByExercise = <int, double>{};
+    // Sessions arrive newest-first; walk oldest-first so PR badges compare
+    // each session against everything that came before it.
+    for (final sessionRow in sessionRows.reversed) {
       final session = _mapSession(sessionRow);
       var setsDone = 0;
       var totalSets = 0;
       var volume = 0.0;
+      var prCount = 0;
       for (final sessionExercise
           in exercisesBySession[session.id] ?? const <SessionExerciseRow>[]) {
+        var sessionBest = 0.0;
         for (final set
             in setsByExercise[sessionExercise.id] ?? const <SetLogRow>[]) {
           if (set.isWarmup) continue;
           totalSets++;
           if (set.completed) {
             setsDone++;
-            volume += (set.actualWeight ?? 0) * (set.actualReps ?? 0);
+            final weight = set.actualWeight ?? 0;
+            final reps = set.actualReps ?? 0;
+            volume += weight * reps;
+            if (weight > 0 && reps > 0) {
+              final e1rm = rirAdjustedE1Rm(
+                weight: weight,
+                reps: reps,
+                rir: set.actualRir ?? set.targetRir,
+              );
+              if (e1rm > sessionBest) sessionBest = e1rm;
+            }
+          }
+        }
+        if (sessionBest > 0) {
+          final previous = bestE1RmByExercise[sessionExercise.exerciseId] ?? 0;
+          if (previous > 0 && sessionBest > previous) prCount++;
+          if (sessionBest > previous) {
+            bestE1RmByExercise[sessionExercise.exerciseId] = sessionBest;
           }
         }
       }
@@ -2434,22 +2768,44 @@ class GymRepository {
         WorkoutSummary(
           sessionId: session.id,
           date: completedAt,
-          routineName: session.routineId == null
-              ? null
-              : routineNames[session.routineId],
+          routineName:
+              (session.routineId == null
+                  ? null
+                  : routineNames[session.routineId]) ??
+              session.routineName,
           setsDone: setsDone,
           totalSets: totalSets,
           volume: volume,
           duration: completedAt.difference(session.startedAt),
+          prCount: prCount,
         ),
       );
     }
-    return result;
+    return result.reversed.toList();
+  }
+
+  /// Ids of the most recent sessions containing [exerciseId], newest first.
+  /// Session ids are auto-increment, so descending id is chronological.
+  Future<List<int>> _recentSessionIdsForExercise(
+    int exerciseId,
+    int limit,
+  ) async {
+    final query = db.selectOnly(db.sessionExercises, distinct: true)
+      ..addColumns([db.sessionExercises.sessionId])
+      ..where(db.sessionExercises.exerciseId.equals(exerciseId))
+      ..orderBy([OrderingTerm.desc(db.sessionExercises.sessionId)])
+      ..limit(limit);
+    final rows = await query.get();
+    return [for (final row in rows) row.read(db.sessionExercises.sessionId)!];
   }
 
   Future<List<ExerciseHistoryPoint>> getExerciseHistory(int exerciseId) async {
     final exercise = await getExercise(exerciseId);
     if (exercise == null) return const [];
+    // Charts only need a bounded window; without this the join scans every
+    // set ever logged for the exercise.
+    final sessionIds = await _recentSessionIdsForExercise(exerciseId, 365);
+    if (sessionIds.isEmpty) return const [];
     final query =
         db.select(db.setLogs).join([
           innerJoin(
@@ -2464,7 +2820,8 @@ class GymRepository {
           db.sessionExercises.exerciseId.equals(exerciseId) &
               db.setLogs.completed.equals(true) &
               db.setLogs.isWarmup.equals(false) &
-              db.workoutSessions.completedAt.isNotNull(),
+              db.workoutSessions.completedAt.isNotNull() &
+              db.workoutSessions.id.isIn(sessionIds),
         );
     final rows = await query.get();
     final groups = <int, _HistoryGroup>{};
@@ -2531,6 +2888,11 @@ class GymRepository {
         for (var week = 1; week <= block.lengthWeeks; week++)
           if (week == block.deloadWeek) '${block.id}:$week',
     };
+    final sessionIds = await _recentSessionIdsForExercise(
+      exerciseId,
+      limit * 3,
+    );
+    if (sessionIds.isEmpty) return const [];
     final query =
         db.select(db.setLogs).join([
           innerJoin(
@@ -2545,7 +2907,8 @@ class GymRepository {
           db.sessionExercises.exerciseId.equals(exerciseId) &
               db.setLogs.completed.equals(true) &
               db.setLogs.isWarmup.equals(false) &
-              db.workoutSessions.completedAt.isNotNull(),
+              db.workoutSessions.completedAt.isNotNull() &
+              db.workoutSessions.id.isIn(sessionIds),
         );
     final rows = await query.get();
     final groups = <int, _PerformanceGroup>{};
@@ -2582,9 +2945,9 @@ class GymRepository {
         continue;
       }
       final group = groups.putIfAbsent(
-        session.id,
+        sessionExercise.id,
         () => _PerformanceGroup(
-          sessionId: session.id,
+          sessionExerciseId: sessionExercise.id,
           date: date,
           plannedSets: sessionExercise.plannedSets,
           blockId: session.blockId,
@@ -2613,23 +2976,27 @@ class GymRepository {
   }
 
   Future<List<Exercise>> getExercisesWithHistory() async {
-    final query = db.select(db.sessionExercises).join([
-      innerJoin(
-        db.exercises,
-        db.exercises.id.equalsExp(db.sessionExercises.exerciseId),
-      ),
-      innerJoin(
-        db.workoutSessions,
-        db.workoutSessions.id.equalsExp(db.sessionExercises.sessionId),
-      ),
-    ])..where(db.workoutSessions.completedAt.isNotNull());
-    final rows = await query.get();
-    final byId = <int, Exercise>{};
-    for (final row in rows) {
-      final exercise = _mapExercise(row.readTable(db.exercises));
-      byId[exercise.id] = exercise;
-    }
-    final result = byId.values.toList()
+    // Distinct ids in SQL instead of joining and materialising every session
+    // exercise row ever logged.
+    final query = db.selectOnly(db.sessionExercises)
+      ..addColumns([db.sessionExercises.exerciseId])
+      ..join([
+        innerJoin(
+          db.workoutSessions,
+          db.workoutSessions.id.equalsExp(db.sessionExercises.sessionId),
+        ),
+      ])
+      ..where(db.workoutSessions.completedAt.isNotNull())
+      ..groupBy([db.sessionExercises.exerciseId]);
+    final ids = [
+      for (final row in await query.get())
+        row.read(db.sessionExercises.exerciseId)!,
+    ];
+    if (ids.isEmpty) return const [];
+    final rows = await (db.select(
+      db.exercises,
+    )..where((table) => table.id.isIn(ids))).get();
+    final result = rows.map(_mapExercise).toList()
       ..sort((a, b) => a.name.compareTo(b.name));
     return result;
   }
@@ -2657,6 +3024,8 @@ class GymRepository {
   /// Best completed non-warmup set per exact rep count (1..15) for
   /// [exerciseId]: max actual weight, ties broken by max RIR-adjusted e1RM.
   Future<List<BestSetByReps>> getBestSetsByReps(int exerciseId) async {
+    final exercise = await getExercise(exerciseId);
+    if (exercise == null) return const [];
     final query =
         db.select(db.setLogs).join([
           innerJoin(
@@ -2676,6 +3045,11 @@ class GymRepository {
     final rows = await query.get();
     final bestByReps = <int, BestSetByReps>{};
     for (final row in rows) {
+      final sessionExercise = row.readTable(db.sessionExercises);
+      if (EquipmentType.fromName(sessionExercise.equipment) !=
+          exercise.equipment) {
+        continue;
+      }
       final set = row.readTable(db.setLogs);
       final weight = set.actualWeight;
       final reps = set.actualReps;
@@ -2824,8 +3198,17 @@ class GymRepository {
   Future<Map<String, MuscleWeekStats>> getMuscleWeekStats({
     DateTime? since,
   }) async {
-    final effectiveSince =
-        since ?? DateTime.now().subtract(const Duration(days: 7));
+    DateTime effectiveSince;
+    if (since != null) {
+      effectiveSince = since;
+    } else {
+      final now = DateTime.now();
+      effectiveSince = DateTime(
+        now.year,
+        now.month,
+        now.day - (now.weekday - 1),
+      );
+    }
     final query =
         db.select(db.setLogs).join([
           innerJoin(
@@ -2922,14 +3305,14 @@ class _HistoryGroup {
 
 class _PerformanceGroup {
   _PerformanceGroup({
-    required this.sessionId,
+    required this.sessionExerciseId,
     required this.date,
     required this.plannedSets,
     required this.blockId,
     required this.blockWeek,
   });
 
-  final int sessionId;
+  final int sessionExerciseId;
   final DateTime date;
   final int plannedSets;
   final int? blockId;
@@ -2943,10 +3326,17 @@ class _PerformanceGroup {
   int _topReps = 0;
   int _topRir = 0;
 
-  bool get isCompleteAndConsistent =>
-      _e1rms.length == plannedSets &&
-      _setNumbers.length == plannedSets &&
-      _consistentLoad;
+  bool get isCompleteAndConsistent {
+    if (_e1rms.length != plannedSets || _setNumbers.length != plannedSets) {
+      return false;
+    }
+    if (!_consistentLoad) return false;
+    final sorted = _setNumbers.toList()..sort();
+    for (var index = 1; index < sorted.length; index++) {
+      if (sorted[index] != sorted[index - 1] + 1) return false;
+    }
+    return true;
+  }
 
   void add({
     required double weight,

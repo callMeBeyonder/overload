@@ -15,12 +15,18 @@ class HealthSyncResult {
   const HealthSyncResult({
     required this.weightsWritten,
     required this.workoutsWritten,
+    required this.weightsFailed,
+    required this.workoutsFailed,
     required this.syncedAt,
   });
 
   final int weightsWritten;
   final int workoutsWritten;
+  final int weightsFailed;
+  final int workoutsFailed;
   final DateTime syncedAt;
+
+  int get failedCount => weightsFailed + workoutsFailed;
 }
 
 class HealthConnectService {
@@ -76,35 +82,51 @@ class HealthConnectService {
       throw StateError('Health Connect permission not granted');
     }
 
-    final since = await repo.getHealthLastSyncAt();
     var weightsWritten = 0;
     var workoutsWritten = 0;
-
+    var weightsFailed = 0;
+    var workoutsFailed = 0;
+    // Track synced record ids rather than a timestamp cursor: failed writes
+    // are retried, and backdated/imported records are not skipped forever.
+    final syncedWeightIds = await repo.getHealthSyncedWeightIds();
     for (final entry in await repo.getBodyweightEntries()) {
-      if (since != null && !entry.date.isAfter(since)) continue;
+      if (syncedWeightIds.contains(entry.id)) continue;
+      var written = false;
       try {
-        final written = await _health.writeHealthData(
+        written = await _health.writeHealthData(
           value: entry.weightKg,
           type: HealthDataType.WEIGHT,
           startTime: entry.date,
           clientRecordId: 'overload-bw-${entry.id}',
           clientRecordVersion: 1,
         );
-        if (written) weightsWritten++;
       } catch (_) {
-        // Continue with the remaining records; only successes count.
+        written = false;
+      }
+      if (written) {
+        syncedWeightIds.add(entry.id);
+        weightsWritten++;
+      } else {
+        weightsFailed++;
       }
     }
+    await repo.setHealthSyncedWeightIds(syncedWeightIds);
 
-    final sessions = await repo.getRecentWorkouts(limit: 10000, since: since);
+    final syncedSessionIds = await repo.getHealthSyncedSessionIds();
+    final sessions = await repo.getRecentWorkouts(limit: 100000);
     for (final session in sessions) {
-      if (session.duration <= Duration.zero) continue;
+      if (syncedSessionIds.contains(session.sessionId)) continue;
+      if (session.duration <= Duration.zero) {
+        syncedSessionIds.add(session.sessionId);
+        continue;
+      }
       final end = session.date;
       final start = end.subtract(session.duration);
       final title = session.routineName ?? 'Workout';
       final clientRecordId = 'overload-session-${session.sessionId}';
+      var written = false;
       try {
-        final written = await _health.writeWorkoutData(
+        written = await _health.writeWorkoutData(
           activityType: HealthWorkoutActivityType.STRENGTH_TRAINING,
           start: start,
           end: end,
@@ -112,10 +134,8 @@ class HealthConnectService {
           clientRecordId: clientRecordId,
           clientRecordVersion: 1,
         );
-        if (written) workoutsWritten++;
-      } catch (_) {
-        try {
-          final written = await _health.writeWorkoutData(
+        if (!written) {
+          written = await _health.writeWorkoutData(
             activityType: HealthWorkoutActivityType.WEIGHTLIFTING,
             start: start,
             end: end,
@@ -123,18 +143,37 @@ class HealthConnectService {
             clientRecordId: clientRecordId,
             clientRecordVersion: 1,
           );
-          if (written) workoutsWritten++;
+        }
+      } catch (_) {
+        try {
+          written = await _health.writeWorkoutData(
+            activityType: HealthWorkoutActivityType.WEIGHTLIFTING,
+            start: start,
+            end: end,
+            title: title,
+            clientRecordId: clientRecordId,
+            clientRecordVersion: 1,
+          );
         } catch (_) {
-          // Continue with the remaining records; only successes count.
+          written = false;
         }
       }
+      if (written) {
+        syncedSessionIds.add(session.sessionId);
+        workoutsWritten++;
+      } else {
+        workoutsFailed++;
+      }
     }
+    await repo.setHealthSyncedSessionIds(syncedSessionIds);
 
     final syncedAt = DateTime.now();
     await repo.setHealthLastSyncAt(syncedAt);
     return HealthSyncResult(
       weightsWritten: weightsWritten,
       workoutsWritten: workoutsWritten,
+      weightsFailed: weightsFailed,
+      workoutsFailed: workoutsFailed,
       syncedAt: syncedAt,
     );
   }

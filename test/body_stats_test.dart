@@ -74,5 +74,24 @@ void main() {
         isEmpty,
       );
     });
+
+    test('appends a synthetic current point after newer lifts', () {
+      final series = strengthScoreSeries(
+        entries: [
+          _bw(1, DateTime(2026, 2, 1), 80),
+          _bw(2, DateTime(2026, 3, 1), 100),
+        ],
+        historiesByExerciseId: {
+          1: [
+            _point(DateTime(2026, 2, 15), 250),
+            _point(DateTime(2026, 3, 15), 300),
+          ],
+        },
+      );
+      expect(series, hasLength(2));
+      expect(series.first.score, closeTo(2.5, 1e-9));
+      expect(series.last.date, DateTime(2026, 3, 15));
+      expect(series.last.score, closeTo(3.0, 1e-9));
+    });
   });
 }

@@ -20,6 +20,7 @@ import 'widgets/bottom_insets.dart';
 import 'widgets/common.dart';
 import 'widgets/focus_controls.dart';
 import 'widgets/horizontal_edge_fade.dart';
+import 'widgets/skeleton.dart';
 import 'widgets/program_groups.dart';
 import 'widgets/tactile.dart';
 
@@ -176,7 +177,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
       body: SafeArea(
         bottom: false,
         child: today.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () => const ScreenSkeleton(rows: 2),
           error: (error, _) => ErrorState(
             error: error,
             onRetry: () => ref.invalidate(todayProvider),
@@ -233,17 +234,15 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                     ),
                     children: [
                       padded(_DashboardHeader(subtitle: subtitle)),
-                      if (block != null) ...[
-                        const SizedBox(height: 10),
-                        padded(_BlockStrip(block: block)),
-                      ],
-                      _RecoveryStrip(lastTrained: muscleLastTrained),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 12),
+                      padded(const _WelcomeCard()),
+                      // Compact weekly telemetry stays near the top so the
+                      // dashboard's scoreboard is always glanceable, then the
+                      // resume / next-workout hero leads the action.
                       padded(
                         _WeekCard(history: history, streakWeeks: streakWeeks),
                       ),
-                      padded(const _WeeklyRecapCard()),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 14),
                       if (data.unfinished != null)
                         padded(
                           _ResumeCard(
@@ -274,12 +273,34 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                             onManageRoutines: widget.onManageRoutines,
                           ),
                         ),
+                      if (block != null) ...[
+                        const SizedBox(height: 12),
+                        padded(
+                          _BlockStrip(
+                            block: block,
+                            onTap: () {
+                              Haptics.tap();
+                              Navigator.of(context).push<void>(
+                                _BlockInfoSheet(
+                                  block: block,
+                                ).asAppSheetRoute<void>(),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                      _RecoveryStrip(lastTrained: muscleLastTrained),
+                      const SizedBox(height: 18),
+                      padded(const _WeeklyRecapCard()),
+                      const SizedBox(height: 14),
                       if (data.last != null) ...[
                         padded(const SectionHeader(title: 'Last workout')),
                         padded(_LastWorkoutCard(summary: data.last!)),
                       ],
-                      const SizedBox(height: 22),
-                      padded(const _ProgressionTip()),
+                      if (fullHistory.length < 3) ...[
+                        const SizedBox(height: 18),
+                        padded(const _ProgressionTip()),
+                      ],
                     ],
                   ),
                   Positioned(
@@ -369,9 +390,10 @@ class _DashboardHeader extends StatelessWidget {
 /// Block strip (`.block-strip`): recessed well with the block readout on
 /// the left and week LEDs on the right.
 class _BlockStrip extends StatelessWidget {
-  const _BlockStrip({required this.block});
+  const _BlockStrip({required this.block, required this.onTap});
 
   final BlockContext block;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -391,48 +413,176 @@ class _BlockStrip extends StatelessWidget {
           'BLOCK ${block.blockId} · WEEK ${block.week}/${block.lengthWeeks}';
       sub = 'TARGET RIR ${block.targetRir} · DELOAD WK ${block.deloadWeek}';
     }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: tactileWellDecoration(theme),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return Material(
+      color: Colors.transparent,
+      child: Ink(
+        decoration: tactileWellDecoration(theme),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
               children: [
-                Text(
-                  headline,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: AppTheme.monoFontFamily,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.4,
-                    color: scheme.onSurface,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        headline,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: AppTheme.monoFontFamily,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.4,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        sub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: tokens?.warning ?? scheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.7,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  sub,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: tokens?.warning ?? scheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.7,
-                  ),
+                const SizedBox(width: 10),
+                WeekLeds(
+                  lengthWeeks: block.lengthWeeks,
+                  week: block.week,
+                  deloadWeek: block.deloadWeek,
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  PhosphorIconsRegular.caretRight,
+                  size: 14,
+                  color: scheme.onSurfaceVariant,
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 10),
-          WeekLeds(
-            lengthWeeks: block.lengthWeeks,
-            week: block.week,
-            deloadWeek: block.deloadWeek,
+        ),
+      ),
+    );
+  }
+}
+
+/// Explains the active training block when the Today strip is tapped.
+class _BlockInfoSheet extends StatelessWidget {
+  const _BlockInfoSheet({required this.block});
+
+  final BlockContext block;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final tokens = theme.extension<OverloadTokens>();
+    final String explanation;
+    if (block.isPaused) {
+      explanation =
+          'Training is paused in week ${block.week} of '
+          '${block.lengthWeeks}. Resume the block from Settings to pick up '
+          'the remaining days where you left off.';
+    } else if (block.isDeload) {
+      explanation =
+          'Deload week ${block.week} of ${block.lengthWeeks}. Effort targets '
+          'ease to RIR ${block.targetRir} so fatigue clears before the next '
+          'block starts.';
+    } else {
+      final weeks = block.weeksUntilDeload;
+      explanation =
+          'Week ${block.week} of ${block.lengthWeeks}. Target effort is RIR '
+          '${block.targetRir}, with deload in week ${block.deloadWeek} '
+          '($weeks ${weeks == 1 ? 'week' : 'weeks'} away).';
+    }
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          8,
+          20,
+          20 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    PhosphorIconsRegular.calendarDots,
+                    size: 20,
+                    color: scheme.primary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Training block',
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  BlockPill(block: block),
+                  InfoPill(
+                    label: block.isPaused
+                        ? 'Paused'
+                        : block.isDeload
+                        ? 'Deload'
+                        : 'Building',
+                    color: block.isPaused || block.isDeload
+                        ? tokens?.warning
+                        : null,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                explanation,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'RIR is reps in reserve: how many clean reps you leave in the '
+                'tank. Overload ramps the target down across the block, then '
+                'deloads before a fresh block begins.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Got it'),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -481,6 +631,8 @@ class _RecoveryStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final now = DateTime.now();
     final sorted = lastTrained.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
@@ -494,25 +646,244 @@ class _RecoveryStrip extends StatelessWidget {
     if (entries.isEmpty) return const SizedBox.shrink();
 
     return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: HorizontalEdgeFade(
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              for (var index = 0; index < entries.length; index++) ...[
-                if (index > 0) const SizedBox(width: 8),
-                _RecoveryChip(
-                  label: entries[index].key,
-                  pct: _recoveryPct(entries[index].value, now),
-                ),
-              ],
-            ],
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'Recovery · since last trained',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.8,
+              ),
+            ),
+          ),
+          const SizedBox(height: 7),
+          HorizontalEdgeFade(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  _RecoveryFigure(lastTrained: lastTrained, now: now),
+                  const SizedBox(width: 12),
+                  for (var index = 0; index < entries.length; index++) ...[
+                    if (index > 0) const SizedBox(width: 8),
+                    _RecoveryChip(
+                      label: entries[index].key,
+                      pct: _recoveryPct(entries[index].value, now),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Compact front/back figure whose muscle regions are shaded by recovery.
+/// It is code-drawn (no assets) and static, so it stays deterministic in
+/// tests and cheap to rebuild.
+class _RecoveryFigure extends StatelessWidget {
+  const _RecoveryFigure({required this.lastTrained, required this.now});
+
+  final Map<String, DateTime> lastTrained;
+  final DateTime now;
+
+  int? _pctFor(List<String> keywords) {
+    DateTime? newest;
+    for (final entry in lastTrained.entries) {
+      final key = entry.key.toLowerCase();
+      if (!keywords.any(key.contains)) continue;
+      if (newest == null || entry.value.isAfter(newest)) newest = entry.value;
+    }
+    if (newest == null) return null;
+    return _recoveryPct(newest, now);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final tokens = theme.extension<OverloadTokens>();
+    // Region -> recovery percent (null when that group has no history).
+    final regions = <String, int?>{
+      'shoulders': _pctFor(const ['shoulder', 'delt']),
+      'chest': _pctFor(const ['chest', 'pec']),
+      'biceps': _pctFor(const ['bicep']),
+      'abs': _pctFor(const ['core', 'abs', 'abdomin']),
+      'quads': _pctFor(const ['quad', 'adductor']),
+      'back': _pctFor(const ['back', 'lat']),
+      'triceps': _pctFor(const ['tricep']),
+      'glutes': _pctFor(const ['glut']),
+      'hamstrings': _pctFor(const ['hamstring']),
+      'calves': _pctFor(const ['calf']),
+    };
+    final summary = regions.entries
+        .where((entry) => entry.value != null)
+        .map((entry) => '${entry.key} ${entry.value}%')
+        .join(', ');
+    return Semantics(
+      label: summary.isEmpty
+          ? 'Recovery body map, no training history'
+          : 'Recovery body map: $summary',
+      excludeSemantics: true,
+      child: SizedBox(
+        width: 118,
+        height: 128,
+        child: CustomPaint(
+          painter: _RecoveryFigurePainter(
+            regions: regions,
+            fill: tokens?.well ?? scheme.surfaceContainer,
+            line: scheme.outlineVariant,
+            ready: scheme.secondary,
+            recovering: scheme.primary,
+            body: scheme.onSurfaceVariant,
           ),
         ),
       ),
     );
+  }
+}
+
+class _RecoveryFigurePainter extends CustomPainter {
+  _RecoveryFigurePainter({
+    required this.regions,
+    required this.fill,
+    required this.line,
+    required this.ready,
+    required this.recovering,
+    required this.body,
+  });
+
+  final Map<String, int?> regions;
+  final Color fill;
+  final Color line;
+  final Color ready;
+  final Color recovering;
+  final Color body;
+
+  Color _color(String region) {
+    final pct = regions[region];
+    if (pct == null) return body.withValues(alpha: 0.16);
+    if (pct >= 80) return ready.withValues(alpha: 0.85);
+    final t = (pct / 80).clamp(0.0, 1.0);
+    return Color.lerp(recovering.withValues(alpha: 0.9), fill, t)!;
+  }
+
+  void _region(Canvas canvas, Rect rect, String region, {double radius = 3}) {
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, Radius.circular(radius)),
+      Paint()..color = _color(region),
+    );
+  }
+
+  void _limb(Canvas canvas, Rect rect) {
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, const Radius.circular(3)),
+      Paint()..color = body.withValues(alpha: 0.10),
+    );
+  }
+
+  void _figure(Canvas canvas, double dx, {required bool back}) {
+    final outline = Paint()
+      ..color = line.withValues(alpha: 0.7)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    final base = Paint()..color = body.withValues(alpha: 0.10);
+    // Head, neck, torso, hips.
+    canvas.drawCircle(Offset(dx + 30, 11), 8, base);
+    canvas.drawCircle(Offset(dx + 30, 11), 8, outline);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(dx + 27, 18, 6, 5),
+        const Radius.circular(2),
+      ),
+      base,
+    );
+    final torso = RRect.fromRectAndRadius(
+      Rect.fromLTWH(dx + 16, 23, 28, 40),
+      const Radius.circular(9),
+    );
+    canvas.drawRRect(torso, base);
+    canvas.drawRRect(torso, outline);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(dx + 18, 61, 24, 9),
+        const Radius.circular(4),
+      ),
+      base,
+    );
+    // Arms and legs as faint limbs under the regions.
+    for (final x in [dx + 8.0, dx + 46.0]) {
+      _limb(canvas, Rect.fromLTWH(x, 27, 7, 17));
+      _limb(canvas, Rect.fromLTWH(x - 1, 45, 6, 17));
+    }
+    for (final x in [dx + 18.0, dx + 33.0]) {
+      _limb(canvas, Rect.fromLTWH(x, 71, 9, 27));
+      _limb(canvas, Rect.fromLTWH(x + 1, 99, 7, 19));
+      _limb(canvas, Rect.fromLTWH(x, 118, 8, 4));
+    }
+
+    if (back) {
+      _region(canvas, Rect.fromLTWH(dx + 19, 27, 22, 10), 'back');
+      _region(canvas, Rect.fromLTWH(dx + 16, 37, 10, 15), 'back');
+      _region(canvas, Rect.fromLTWH(dx + 34, 37, 10, 15), 'back');
+      _region(canvas, Rect.fromLTWH(dx + 8, 27, 7, 17), 'triceps', radius: 4);
+      _region(canvas, Rect.fromLTWH(dx + 46, 27, 7, 17), 'triceps', radius: 4);
+      _region(canvas, Rect.fromLTWH(dx + 19, 62, 10, 8), 'glutes', radius: 4);
+      _region(canvas, Rect.fromLTWH(dx + 31, 62, 10, 8), 'glutes', radius: 4);
+      _region(canvas, Rect.fromLTWH(dx + 19, 72, 9, 24), 'hamstrings');
+      _region(canvas, Rect.fromLTWH(dx + 33, 72, 9, 24), 'hamstrings');
+      _region(canvas, Rect.fromLTWH(dx + 19, 100, 7, 17), 'calves', radius: 4);
+      _region(canvas, Rect.fromLTWH(dx + 34, 100, 7, 17), 'calves', radius: 4);
+    } else {
+      _region(canvas, Rect.fromLTWH(dx + 14, 24, 8, 8), 'shoulders', radius: 4);
+      _region(canvas, Rect.fromLTWH(dx + 38, 24, 8, 8), 'shoulders', radius: 4);
+      _region(canvas, Rect.fromLTWH(dx + 19, 26, 9, 10), 'chest');
+      _region(canvas, Rect.fromLTWH(dx + 32, 26, 9, 10), 'chest');
+      _region(canvas, Rect.fromLTWH(dx + 8, 27, 7, 17), 'biceps', radius: 4);
+      _region(canvas, Rect.fromLTWH(dx + 46, 27, 7, 17), 'biceps', radius: 4);
+      for (var row = 0; row < 3; row++) {
+        final y = 40 + row * 7.0;
+        _region(canvas, Rect.fromLTWH(dx + 22, y, 7, 5), 'abs', radius: 2);
+        _region(canvas, Rect.fromLTWH(dx + 31, y, 7, 5), 'abs', radius: 2);
+      }
+      _region(canvas, Rect.fromLTWH(dx + 19, 72, 9, 24), 'quads');
+      _region(canvas, Rect.fromLTWH(dx + 33, 72, 9, 24), 'quads');
+      _region(canvas, Rect.fromLTWH(dx + 19, 100, 7, 17), 'calves', radius: 4);
+      _region(canvas, Rect.fromLTWH(dx + 34, 100, 7, 17), 'calves', radius: 4);
+    }
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    _figure(canvas, 0, back: false);
+    _figure(canvas, 60, back: true);
+  }
+
+  @override
+  bool shouldRepaint(covariant _RecoveryFigurePainter oldDelegate) {
+    bool sameRegions(Map<String, int?> other) {
+      if (other.length != regions.length) return false;
+      for (final entry in regions.entries) {
+        if (other[entry.key] != entry.value) return false;
+      }
+      return true;
+    }
+
+    return !sameRegions(oldDelegate.regions) ||
+        oldDelegate.fill != fill ||
+        oldDelegate.line != line ||
+        oldDelegate.ready != ready ||
+        oldDelegate.recovering != recovering ||
+        oldDelegate.body != body;
   }
 }
 
@@ -529,39 +900,160 @@ class _RecoveryChip extends StatelessWidget {
     final recovered = pct >= 80;
     final tokens = theme.extension<OverloadTokens>();
     final foreground = recovered ? scheme.secondary : scheme.onSurface;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-      decoration: BoxDecoration(
-        color: recovered
-            ? tokens?.mintDim
-            : (tokens?.keycap ?? scheme.surfaceContainer),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
+    final stateLabel = recovered
+        ? 'ready'
+        : pct > 0
+        ? '$pct%'
+        : 'today';
+    final Widget leading;
+    if (recovered) {
+      leading = Icon(
+        PhosphorIconsRegular.checkCircle,
+        size: 16,
+        color: foreground,
+      );
+    } else if (pct > 0) {
+      leading = SizedBox(
+        width: 16,
+        height: 16,
+        child: CircularProgressIndicator(
+          value: (pct / 100).clamp(0.0, 1.0),
+          strokeWidth: 2.4,
+          backgroundColor: scheme.outlineVariant,
+          color: scheme.primary,
+        ),
+      );
+    } else {
+      leading = Icon(
+        PhosphorIconsRegular.timer,
+        size: 14,
+        color: scheme.onSurfaceVariant,
+      );
+    }
+    return Semantics(
+      label: '$label recovery, $pct percent',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+        decoration: BoxDecoration(
           color: recovered
-              ? scheme.secondary.withValues(alpha: 0.45)
-              : (tokens?.keycapBorder ?? scheme.outlineVariant),
+              ? tokens?.mintDim
+              : (tokens?.keycap ?? scheme.surfaceContainer),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: recovered
+                ? scheme.secondary.withValues(alpha: 0.45)
+                : (tokens?.keycapBorder ?? scheme.outlineVariant),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            leading,
+            const SizedBox(width: 6),
+            Text(
+              '$label · $stateLabel',
+              maxLines: 1,
+              softWrap: false,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: foreground,
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
         ),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            PhosphorIconsRegular.timer,
-            size: 14,
-            color: recovered ? foreground : scheme.onSurfaceVariant,
-          ),
-          const SizedBox(width: 6),
-          Text(
-            '$label · ${pct > 0 ? '$pct%' : 'today'}',
-            maxLines: 1,
-            softWrap: false,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: foreground,
-              fontWeight: FontWeight.w600,
-              fontFeatures: const [FontFeature.tabularFigures()],
+    );
+  }
+}
+
+/// First-run welcome card: one sentence on the train → log → progress loop,
+/// dismissible and remembered in the settings table.
+class _WelcomeCard extends ConsumerStatefulWidget {
+  const _WelcomeCard();
+
+  @override
+  ConsumerState<_WelcomeCard> createState() => _WelcomeCardState();
+}
+
+class _WelcomeCardState extends ConsumerState<_WelcomeCard> {
+  // Hidden until the stored flag is known, so returning lifters never see a
+  // flash of the welcome card.
+  bool _seen = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final seen = await ref.read(repositoryProvider).getOnboardingSeen();
+    if (mounted) setState(() => _seen = seen);
+  }
+
+  Future<void> _dismiss() async {
+    Haptics.tap();
+    setState(() => _seen = true);
+    await ref.read(repositoryProvider).setOnboardingSeen();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_seen) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final tokens = theme.extension<OverloadTokens>();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 4),
+        decoration: BoxDecoration(
+          color: tokens?.well ?? scheme.surfaceContainerLowest,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: scheme.outlineVariant),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  PhosphorIconsFill.lightning,
+                  size: 16,
+                  color: scheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Welcome to Overload',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
+            const SizedBox(height: 6),
+            Text(
+              'Pick a workout, log each set with reps and RIR, and next '
+              'targets update automatically. Everything stays on this phone.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                height: 1.4,
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                style: TextButton.styleFrom(minimumSize: const Size(48, 44)),
+                onPressed: _dismiss,
+                child: const Text('Start training'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -578,19 +1070,19 @@ class _WeekCard extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final start = today.subtract(const Duration(days: 6));
+    final todayUtc = DateTime.utc(now.year, now.month, now.day);
+    final startUtc = todayUtc.subtract(const Duration(days: 6));
     var workouts = 0;
     var sets = 0;
     var volume = 0.0;
 
     for (final summary in history) {
-      final day = DateTime(
+      final dayUtc = DateTime.utc(
         summary.date.year,
         summary.date.month,
         summary.date.day,
       );
-      if (day.isBefore(start) || day.isAfter(today)) continue;
+      if (dayUtc.isBefore(startUtc) || dayUtc.isAfter(todayUtc)) continue;
       workouts += 1;
       sets += summary.setsDone;
       volume += summary.volume;
@@ -621,7 +1113,7 @@ class _WeekCard extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(
               child: _WeekMetric(
-                value: formatCompactNumber(volume.round()),
+                value: formatCount(volume),
                 label: 'VOLUME KG',
               ),
             ),
@@ -723,16 +1215,19 @@ class _WeeklyRecapCard extends ConsumerWidget {
     final thisMonday = _mondayOf(DateTime.now());
     final lastMonday = thisMonday.subtract(const Duration(days: 7));
 
-    var thisWorkouts = 0;
     var thisVolume = 0.0;
     var lastWorkouts = 0;
     var lastSets = 0;
     var lastVolume = 0.0;
+    final weekVolumes = List<double>.filled(6, 0);
 
     for (final summary in history) {
       final monday = _mondayOf(summary.date);
+      final weeksAgo = thisMonday.difference(monday).inDays ~/ 7;
+      if (weeksAgo >= 0 && weeksAgo < weekVolumes.length) {
+        weekVolumes[weekVolumes.length - 1 - weeksAgo] += summary.volume;
+      }
       if (monday == thisMonday) {
-        thisWorkouts += 1;
         thisVolume += summary.volume;
       } else if (monday == lastMonday) {
         lastWorkouts += 1;
@@ -741,7 +1236,9 @@ class _WeeklyRecapCard extends ConsumerWidget {
       }
     }
 
-    if (thisWorkouts == 0 && lastWorkouts == 0) {
+    // Nothing useful to recap until there is a prior week to compare
+    // against; a "0 workouts" card on a fresh install looks broken.
+    if (lastWorkouts == 0) {
       return const SizedBox.shrink();
     }
 
@@ -863,6 +1360,88 @@ class _WeeklyRecapCard extends ConsumerWidget {
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: scheme.onSurfaceVariant,
                   fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+            if (weekVolumes.any((value) => value > 0)) ...[
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '6-WEEK VOLUME',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.7,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    formatVolume(weekVolumes.last),
+                    maxLines: 1,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.onSurface,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 7),
+              _WeeklyVolumeBars(values: weekVolumes),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact six-week volume bars used by the weekly recap card. The current
+/// week is highlighted; quiet weeks stay as short baseline stubs.
+class _WeeklyVolumeBars extends StatelessWidget {
+  const _WeeklyVolumeBars({required this.values});
+
+  final List<double> values;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final maxValue = values.fold<double>(0, (best, value) {
+      return value > best ? value : best;
+    });
+    final summary = values.map((value) => formatVolume(value)).join(', ');
+    return Semantics(
+      label: 'Volume over the last ${values.length} weeks: $summary',
+      excludeSemantics: true,
+      child: SizedBox(
+        height: 34,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            for (var index = 0; index < values.length; index++) ...[
+              if (index > 0) const SizedBox(width: 6),
+              Expanded(
+                child: Container(
+                  height: maxValue <= 0 || values[index] <= 0
+                      ? 3
+                      : 5 + 29 * (values[index] / maxValue),
+                  decoration: BoxDecoration(
+                    color: index == values.length - 1
+                        ? scheme.primary
+                        : scheme.onSurfaceVariant.withValues(
+                            alpha: values[index] <= 0 ? 0.18 : 0.45,
+                          ),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(3),
+                      bottom: Radius.circular(1),
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -1011,6 +1590,28 @@ class _NextWorkoutCard extends StatelessWidget {
     final firstTimes = preview.exercises
         .where((item) => item.isFirstTime)
         .length;
+    final restSeconds = preview.exercises.fold<int>(
+      0,
+      (sum, item) =>
+          sum + item.routineExercise.routineExercise.effectiveRestSeconds,
+    );
+    final activeSeconds = preview.exercises.fold<int>(
+      0,
+      (sum, item) => sum + item.routineExercise.sets * 40,
+    );
+    final estimatedMinutes = totalSets == 0
+        ? 0
+        : ((restSeconds + activeSeconds) / 60).round().clamp(5, 240);
+    final groups = <String>{
+      for (final item in preview.exercises)
+        if (item.routineExercise.exercise.muscleGroup.trim().isNotEmpty)
+          item.routineExercise.exercise.muscleGroup.trim(),
+    }.toList();
+    final muscleSummary = groups.isEmpty
+        ? ''
+        : groups.length <= 2
+        ? ' · ${groups.join(' / ')}'
+        : ' · ${groups.length} muscle groups';
 
     return Container(
       decoration: calmCardDecoration(theme),
@@ -1057,8 +1658,11 @@ class _NextWorkoutCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      '${preview.exercises.length} EXERCISES · $totalSets WORKING SETS',
-                      maxLines: 1,
+                      '${preview.exercises.length} exercises · '
+                      '$totalSets working sets'
+                      '${estimatedMinutes > 0 ? ' · ~$estimatedMinutes min' : ''}'
+                      '$muscleSummary',
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: scheme.onSurfaceVariant,
@@ -1349,7 +1953,7 @@ class _PreviewRow extends StatelessWidget {
                     if (weight == null &&
                         exercise.equipment != EquipmentType.bodyweight)
                       Text(
-                        'SET AT WORKOUT',
+                        'SET FIRST WEIGHT',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         softWrap: false,
@@ -1357,7 +1961,7 @@ class _PreviewRow extends StatelessWidget {
                           fontFamily: AppTheme.monoFontFamily,
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: tokens?.warning ?? scheme.onSurfaceVariant,
+                          color: scheme.onSurfaceVariant,
                         ),
                       )
                     else
@@ -1366,7 +1970,7 @@ class _PreviewRow extends StatelessWidget {
                         children: [
                           Flexible(
                             child: Text(
-                              '$load kg',
+                              '$load${exercise.equipment == EquipmentType.bodyweight && (weight ?? 0) <= 0 ? '' : ' kg'}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               softWrap: false,
@@ -1594,15 +2198,23 @@ class _LastWorkoutCard extends StatelessWidget {
   }
 }
 
-class _ProgressionTip extends StatelessWidget {
+class _ProgressionTip extends StatefulWidget {
   const _ProgressionTip();
 
   @override
+  State<_ProgressionTip> createState() => _ProgressionTipState();
+}
+
+class _ProgressionTipState extends State<_ProgressionTip> {
+  bool _dismissed = false;
+
+  @override
   Widget build(BuildContext context) {
+    if (_dismissed) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      padding: const EdgeInsets.fromLTRB(12, 11, 6, 11),
       decoration: tactileWellDecoration(theme, radius: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1610,28 +2222,36 @@ class _ProgressionTip extends StatelessWidget {
           LedDot(color: scheme.secondary, size: 8),
           const SizedBox(width: 10),
           Expanded(
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: 'Auto-targets active: ',
-                    style: TextStyle(
-                      color: scheme.onSurface,
-                      fontWeight: FontWeight.w700,
-                    ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'How targets work',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
-                  const TextSpan(
-                    text:
-                        'Hit reps at target RIR and Overload advances reps or '
-                        'plates. Two genuine misses trigger a deload. Tap any '
-                        'target to inspect math.',
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  'Hit reps at target RIR and Overload advances reps or '
+                  'plates. Two genuine misses trigger a deload. Tap any '
+                  'target to inspect the math.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    height: 1.45,
                   ),
-                ],
-              ),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-                height: 1.45,
-              ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Dismiss',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => setState(() => _dismissed = true),
+            icon: Icon(
+              PhosphorIconsRegular.x,
+              size: 16,
+              color: scheme.onSurfaceVariant,
             ),
           ),
         ],
@@ -1673,9 +2293,15 @@ class _RoutinePickerSheet extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           routines.when(
-            loading: () => const Padding(
-              padding: EdgeInsets.all(28),
-              child: Center(child: CircularProgressIndicator()),
+            loading: () => const Column(
+              children: [
+                SizedBox(height: 8),
+                SkeletonBox(height: 56, radius: 10),
+                SizedBox(height: 8),
+                SkeletonBox(height: 56, radius: 10),
+                SizedBox(height: 8),
+                SkeletonBox(height: 56, radius: 10),
+              ],
             ),
             error: (error, _) => ErrorState(
               error: error,

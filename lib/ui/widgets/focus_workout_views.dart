@@ -6,6 +6,7 @@ import '../../core/theme.dart';
 import '../../domain/autoprogression.dart';
 import '../../domain/models.dart';
 import 'common.dart';
+import 'exercise_animation.dart';
 import 'focus_controls.dart';
 import 'tactile.dart';
 
@@ -25,7 +26,33 @@ class FocusProgressRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final ratio = total == 0 ? 0.0 : (done / total).clamp(0.0, 1.0);
+    Widget bar() => ClipRRect(
+      borderRadius: BorderRadius.circular(2),
+      child: LinearProgressIndicator(
+        value: ratio,
+        minHeight: 3,
+        backgroundColor: scheme.surfaceContainerHighest,
+        color: scheme.secondary,
+      ),
+    );
+    Widget animatedBar() => reduceMotion
+        ? bar()
+        : TweenAnimationBuilder<double>(
+            tween: Tween<double>(end: ratio),
+            duration: const Duration(milliseconds: 350),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, _) => ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LinearProgressIndicator(
+                value: value,
+                minHeight: 3,
+                backgroundColor: scheme.surfaceContainerHighest,
+                color: scheme.secondary,
+              ),
+            ),
+          );
     if (elapsed != null) {
       return Column(
         children: [
@@ -60,15 +87,7 @@ class FocusProgressRow extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(2),
-            child: LinearProgressIndicator(
-              value: ratio,
-              minHeight: 3,
-              backgroundColor: scheme.surfaceContainerHighest,
-              color: scheme.secondary,
-            ),
-          ),
+          animatedBar(),
         ],
       );
     }
@@ -83,17 +102,7 @@ class FocusProgressRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 9),
-        Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(2),
-            child: LinearProgressIndicator(
-              value: ratio,
-              minHeight: 3,
-              backgroundColor: scheme.surfaceContainerHighest,
-              color: scheme.secondary,
-            ),
-          ),
-        ),
+        Expanded(child: animatedBar()),
         const SizedBox(width: 9),
         Text(
           '$done/$total',
@@ -158,6 +167,7 @@ class FocusHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final hasWeight = equipment == EquipmentType.bodyweight || weight != null;
 
     // Target deck (`.target-deck`): recessed well, mint auto-target kicker.
@@ -183,15 +193,6 @@ class FocusHero extends StatelessWidget {
                   label: 'Check target',
                   icon: PhosphorIconsFill.sparkle,
                   color: adjustmentAmber(theme),
-                )
-              else
-                Text(
-                  'AUTO',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.8,
-                  ),
                 ),
             ],
           ),
@@ -216,9 +217,9 @@ class FocusHero extends StatelessWidget {
             ),
           ] else
             AnimatedSwitcher(
-              duration: const Duration(milliseconds: 180),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
+              duration: reduceMotion ? Duration.zero : AppMotion.base,
+              switchInCurve: AppMotion.standard,
+              switchOutCurve: AppMotion.exit,
               transitionBuilder: (child, animation) {
                 return FadeTransition(opacity: animation, child: child);
               },
@@ -493,6 +494,7 @@ class _SetPill extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final tokens = theme.extension<OverloadTokens>();
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final done = set.completed;
     final active = isCurrent && !done;
     final youWeight = done
@@ -534,8 +536,8 @@ class _SetPill extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(8),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            curve: Curves.easeOutCubic,
+            duration: reduceMotion ? Duration.zero : AppMotion.fast,
+            curve: AppMotion.standard,
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
             decoration: BoxDecoration(
               color: active
@@ -631,6 +633,10 @@ class FocusSteppersCard extends StatelessWidget {
     this.rightWeight,
     this.onLeftChanged,
     this.onRightChanged,
+    this.canLeftDown = true,
+    this.canLeftUp = true,
+    this.canRightDown = true,
+    this.canRightUp = true,
   });
 
   final EquipmentType equipment;
@@ -661,6 +667,10 @@ class FocusSteppersCard extends StatelessWidget {
   final double? rightWeight;
   final ValueChanged<double>? onLeftChanged;
   final ValueChanged<double>? onRightChanged;
+  final bool canLeftDown;
+  final bool canLeftUp;
+  final bool canRightDown;
+  final bool canRightUp;
 
   bool get _isUnilateral =>
       leftWeight != null ||
@@ -673,11 +683,14 @@ class FocusSteppersCard extends StatelessWidget {
     required String label,
     required double? value,
     required ValueChanged<double>? onChanged,
+    required bool canDownEnabled,
+    required bool canUpEnabled,
   }) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final canDown = onChanged != null && value != null && value > 0;
-    final canUp = onChanged != null;
+    final canDown =
+        onChanged != null && canDownEnabled && value != null && value > 0;
+    final canUp = onChanged != null && canUpEnabled;
     // Label left, value left-aligned beside it (matching the reps pod's
     // value alignment), step pads grouped at the right with clear gaps so
     // the value never touches a button on narrow pods.
@@ -767,6 +780,8 @@ class FocusSteppersCard extends StatelessWidget {
             label: 'Left',
             value: leftWeight,
             onChanged: onLeftChanged,
+            canDownEnabled: canLeftDown,
+            canUpEnabled: canLeftUp,
           ),
           const SizedBox(height: 8),
           _sideStepperRow(
@@ -774,6 +789,8 @@ class FocusSteppersCard extends StatelessWidget {
             label: 'Right',
             value: rightWeight,
             onChanged: onRightChanged,
+            canDownEnabled: canRightDown,
+            canUpEnabled: canRightUp,
           ),
           if (weightStepLabel != null) ...[
             const SizedBox(height: 6),
@@ -895,6 +912,39 @@ class _CompactStepper extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final valueText = FittedBox(
+      key: ValueKey('$value-$unit'),
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: value,
+              style: TextStyle(
+                fontFamily: AppTheme.monoFontFamily,
+                fontSize: 27,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.8,
+                color: scheme.onSurface,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            if (unit != null)
+              TextSpan(
+                text: ' $unit',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 11,
+                  letterSpacing: 0,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
     // Tactile pod (`.pod`): mono micro label, big mono value, full-width
     // pad buttons underneath.
     return Container(
@@ -935,37 +985,25 @@ class _CompactStepper extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: value,
-                    style: TextStyle(
-                      fontFamily: AppTheme.monoFontFamily,
-                      fontSize: 27,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.8,
-                      color: scheme.onSurface,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                  if (unit != null)
-                    TextSpan(
-                      text: ' $unit',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 11,
-                        letterSpacing: 0,
-                      ),
-                    ),
-                ],
+          if (reduceMotion)
+            valueText
+          else
+            AnimatedSwitcher(
+              duration: AppMotion.fast,
+              switchInCurve: AppMotion.standard,
+              switchOutCurve: AppMotion.exit,
+              transitionBuilder: (child, animation) => FadeTransition(
+                opacity: animation,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0, 0.16),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: child,
+                ),
               ),
+              child: valueText,
             ),
-          ),
           const SizedBox(height: 8),
           Row(
             children: [
@@ -1100,8 +1138,28 @@ class FocusEffortCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final strong = '$rir ${rir == 1 ? 'rep' : 'reps'} in reserve';
     final rest = _note.substring(strong.length);
+    final note = Text.rich(
+      key: ValueKey(rir),
+      TextSpan(
+        children: [
+          TextSpan(
+            text: strong,
+            style: const TextStyle(
+              fontWeight: FontWeight.w800,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+          TextSpan(text: rest),
+        ],
+      ),
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: scheme.onSurfaceVariant,
+        height: 1.45,
+      ),
+    );
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 11),
       decoration: calmCardDecoration(theme),
@@ -1144,30 +1202,15 @@ class FocusEffortCard extends StatelessWidget {
             onChanged: onChanged,
           ),
           const SizedBox(height: 8),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 160),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            child: Text.rich(
-              key: ValueKey(rir),
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: strong,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                  TextSpan(text: rest),
-                ],
-              ),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-                height: 1.45,
-              ),
+          if (reduceMotion)
+            note
+          else
+            AnimatedSwitcher(
+              duration: AppMotion.fast,
+              switchInCurve: AppMotion.standard,
+              switchOutCurve: AppMotion.exit,
+              child: note,
             ),
-          ),
         ],
       ),
     );
@@ -1283,6 +1326,7 @@ class FocusRestView extends StatelessWidget {
     this.adjustment,
     this.onReviewAdjustment,
     this.nextLabel,
+    this.nextExercise,
   });
 
   final String exerciseName;
@@ -1298,6 +1342,10 @@ class FocusRestView extends StatelessWidget {
   final String? nextSummary;
   final String? nextFooter;
   final String? nextLabel;
+
+  /// When the next set belongs to a different exercise, show its movement
+  /// loop during rest so the lifter can preview the upcoming pattern.
+  final Exercise? nextExercise;
   final AutoAdjustment? adjustment;
   final VoidCallback? onReviewAdjustment;
   final VoidCallback onAddTime;
@@ -1308,7 +1356,18 @@ class FocusRestView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final tokens = theme.extension<OverloadTokens>();
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final ratio = total <= 0 ? 0.0 : (remaining / total).clamp(0.0, 1.0);
+    final urgent = !done && remaining > 0 && remaining <= 10;
+    final accent = done
+        ? scheme.secondary
+        : urgent
+        ? (tokens?.warning ?? scheme.primary)
+        : scheme.primary;
+    final motionDuration = reduceMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 240);
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 26),
@@ -1320,13 +1379,26 @@ class FocusRestView extends StatelessWidget {
           ),
           const SizedBox(height: 12),
         ],
-        // Rest card (`.rest-card`): orange-edged panel, huge mono clock.
-        Container(
+        // Rest card (`.rest-card`): orange-edged panel, large centered dial
+        // with the mono clock inside; it shifts to the mint completion accent
+        // with a soft glow when done and to warning in the final ten seconds.
+        AnimatedContainer(
+          duration: motionDuration,
+          curve: Curves.easeOutCubic,
           padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
           decoration: BoxDecoration(
             color: scheme.surface,
-            border: Border.all(color: scheme.primary, width: 1),
+            border: Border.all(color: accent, width: urgent || done ? 1.5 : 1),
             borderRadius: BorderRadius.circular(14),
+            boxShadow: done || urgent
+                ? [
+                    BoxShadow(
+                      color: accent.withValues(alpha: done ? 0.2 : 0.12),
+                      blurRadius: done ? 22 : 14,
+                      spreadRadius: done ? 1 : 0,
+                    ),
+                  ]
+                : const [],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -1336,7 +1408,7 @@ class FocusRestView extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.labelSmall?.copyWith(
-                  color: scheme.primary,
+                  color: accent,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 0.9,
                 ),
@@ -1364,80 +1436,117 @@ class FocusRestView extends StatelessWidget {
                   height: 1.4,
                 ),
               ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  SizedBox(
-                    width: 44,
-                    height: 44,
-                    child: CircularProgressIndicator(
-                      value: ratio,
-                      strokeWidth: 4,
-                      strokeCap: StrokeCap.round,
-                      backgroundColor: scheme.surfaceContainerHighest,
-                      color: scheme.primary,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          formatClock(Duration(seconds: remaining)),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            // Rest remaining is the one number that must be
-                            // readable at arm's length.
-                            fontFamily: AppTheme.monoFontFamily,
-                            fontSize: 42,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -1,
-                            height: 1,
-                            color: scheme.primary,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Row(
-                          children: [
-                            Text(
-                              done ? 'REST COMPLETE' : 'REST',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.8,
+              const SizedBox(height: 14),
+              Semantics(
+                label: done
+                    ? 'Rest complete'
+                    : 'Rest timer, ${formatClock(Duration(seconds: remaining))} remaining',
+                excludeSemantics: true,
+                child: SizedBox(
+                  width: 164,
+                  height: 164,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      SizedBox.expand(
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween<double>(end: ratio),
+                          duration: reduceMotion
+                              ? Duration.zero
+                              : const Duration(milliseconds: 1000),
+                          curve: Curves.linear,
+                          builder: (context, value, _) =>
+                              CircularProgressIndicator(
+                                value: value,
+                                strokeWidth: 7,
+                                strokeCap: StrokeCap.round,
+                                backgroundColor: scheme.surfaceContainerHighest,
+                                color: accent,
                               ),
-                            ),
-                            if (setDots.isNotEmpty) ...[
-                              const SizedBox(width: 10),
-                              for (final complete in setDots)
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  margin: const EdgeInsets.symmetric(
-                                    horizontal: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: complete
-                                        ? scheme.primary
-                                        : scheme.outlineVariant,
-                                    shape: BoxShape.circle,
+                        ),
+                      ),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AnimatedSwitcher(
+                            duration: reduceMotion
+                                ? Duration.zero
+                                : const Duration(milliseconds: 220),
+                            switchInCurve: Curves.easeOutCubic,
+                            switchOutCurve: Curves.easeInCubic,
+                            transitionBuilder: (child, animation) =>
+                                FadeTransition(
+                                  opacity: animation,
+                                  child: SlideTransition(
+                                    position: Tween<Offset>(
+                                      begin: const Offset(0, 0.1),
+                                      end: Offset.zero,
+                                    ).animate(animation),
+                                    child: child,
                                   ),
                                 ),
+                            child: Text(
+                              formatClock(Duration(seconds: remaining)),
+                              key: ValueKey(remaining),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                // Rest remaining is the one number that must
+                                // be readable at arm's length.
+                                fontFamily: AppTheme.monoFontFamily,
+                                fontSize: 42,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -1.2,
+                                height: 1,
+                                color: accent,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                done ? 'REST COMPLETE' : 'REST',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.8,
+                                ),
+                              ),
+                              if (setDots.isNotEmpty) ...[
+                                const SizedBox(width: 10),
+                                for (final complete in setDots)
+                                  AnimatedContainer(
+                                    duration: motionDuration,
+                                    width: complete ? 12 : 6,
+                                    height: 6,
+                                    margin: const EdgeInsets.symmetric(
+                                      horizontal: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: complete
+                                          ? accent
+                                          : scheme.outlineVariant,
+                                      borderRadius: BorderRadius.circular(3),
+                                    ),
+                                  ),
+                              ],
                             ],
-                          ],
-                        ),
-                      ],
-                    ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         Row(
           children: [
             Expanded(
@@ -1484,12 +1593,16 @@ class FocusRestView extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Text(
-                      nextLabel ?? 'UP NEXT',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: scheme.primary,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1,
+                    Flexible(
+                      child: Text(
+                        nextLabel ?? 'UP NEXT',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.primary,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1,
+                        ),
                       ),
                     ),
                     const Spacer(),
@@ -1527,6 +1640,10 @@ class FocusRestView extends StatelessWidget {
                       letterSpacing: 0,
                     ),
                   ),
+                ],
+                if (nextExercise != null) ...[
+                  const SizedBox(height: 12),
+                  ExerciseAnimation(exercise: nextExercise!, height: 118),
                 ],
               ],
             ),
@@ -1581,7 +1698,7 @@ class FocusRestView extends StatelessWidget {
   }
 }
 
-class FocusCompletionView extends StatelessWidget {
+class FocusCompletionView extends StatefulWidget {
   const FocusCompletionView({
     super.key,
     required this.routineName,
@@ -1592,6 +1709,7 @@ class FocusCompletionView extends StatelessWidget {
     required this.onReview,
     this.prExerciseNames = const <String>[],
     this.muscleVolumeByGroup = const <String, double>{},
+    this.targetInputs = const <({String name, String summary})>[],
   });
 
   final String? routineName;
@@ -1602,113 +1720,253 @@ class FocusCompletionView extends StatelessWidget {
   final VoidCallback onReview;
   final List<String> prExerciseNames;
   final Map<String, double> muscleVolumeByGroup;
+  final List<({String name, String summary})> targetInputs;
+
+  @override
+  State<FocusCompletionView> createState() => _FocusCompletionViewState();
+}
+
+class _FocusCompletionViewState extends State<FocusCompletionView>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  bool _started = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 760),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.value = 1;
+    } else if (!_started) {
+      _started = true;
+      _controller.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
-      children: [
-        Center(
-          child: Container(
-            width: 76,
-            height: 76,
-            decoration: BoxDecoration(
-              color: scheme.secondary,
-              borderRadius: BorderRadius.circular(14),
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final t = _controller.value;
+        double reveal(
+          double start,
+          double end, [
+          Curve curve = Curves.easeOutCubic,
+        ]) {
+          final local = ((t - start) / (end - start)).clamp(0.0, 1.0);
+          return curve.transform(local);
+        }
+
+        Widget rise(Widget child, double start, double end, {double dy = 12}) {
+          final v = reveal(start, end);
+          return Opacity(
+            opacity: v,
+            child: Transform.translate(
+              offset: Offset(0, dy * (1 - v)),
+              child: child,
             ),
-            child: Icon(
-              PhosphorIconsRegular.check,
-              size: 42,
-              color: scheme.onSecondary,
-            ),
-          ),
-        ),
-        const SizedBox(height: 18),
-        Text(
-          'Workout complete',
-          textAlign: TextAlign.center,
-          style: theme.textTheme.headlineMedium?.copyWith(
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.9,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          routineName ?? 'Workout',
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: scheme.onSurfaceVariant,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: 20),
-        Row(
+          );
+        }
+
+        final pop = reveal(0.0, 0.45, Curves.easeOutBack);
+        final statsV = reveal(0.22, 0.7);
+        return ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
           children: [
-            Expanded(
-              child: StatTile(
-                label: 'Sets',
-                value: '$done/$total',
-                icon: PhosphorIconsRegular.listChecks,
-              ),
-            ),
-            const SizedBox(width: 7),
-            Expanded(
-              child: StatTile(
-                label: 'Volume',
-                value: formatVolume(volume),
-                icon: PhosphorIconsRegular.chartBar,
-              ),
-            ),
-            const SizedBox(width: 7),
-            Expanded(
-              child: StatTile(
-                label: 'Time',
-                value: formatDuration(elapsed),
-                icon: PhosphorIconsRegular.timer,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        if (prExerciseNames.isNotEmpty) ...[
-          _SessionPrCard(prExerciseNames: prExerciseNames),
-          const SizedBox(height: 12),
-        ],
-        if (muscleVolumeByGroup.isNotEmpty) ...[
-          _MuscleVolumeCard(muscleVolumeByGroup: muscleVolumeByGroup),
-          const SizedBox(height: 12),
-        ],
-        Container(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
-          decoration: calmCardDecoration(theme),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(PhosphorIconsFill.sparkle, size: 17, color: scheme.primary),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  'Next targets are written from the sets you just logged. '
-                  'Finish the workout to save them.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    height: 1.45,
+            Center(
+              child: Opacity(
+                opacity: reveal(0.0, 0.25),
+                child: Transform.scale(
+                  scale: 0.62 + 0.38 * pop,
+                  child: Container(
+                    width: 76,
+                    height: 76,
+                    decoration: BoxDecoration(
+                      color: scheme.secondary,
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [
+                        BoxShadow(
+                          color: scheme.secondary.withValues(
+                            alpha: 0.28 * reveal(0.1, 0.6),
+                          ),
+                          blurRadius: 24,
+                          spreadRadius: 1,
+                        ),
+                      ],
+                    ),
+                    child: Icon(
+                      PhosphorIconsRegular.check,
+                      size: 42,
+                      color: scheme.onSecondary,
+                    ),
                   ),
                 ),
               ),
+            ),
+            const SizedBox(height: 18),
+            rise(
+              Column(
+                children: [
+                  Text(
+                    'Workout complete',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.9,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    widget.routineName ?? 'Workout',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              0.12,
+              0.55,
+              dy: 10,
+            ),
+            const SizedBox(height: 20),
+            Opacity(
+              opacity: statsV,
+              child: Transform.translate(
+                offset: Offset(0, 12 * (1 - statsV)),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: StatTile(
+                        label: 'Sets',
+                        value: '${widget.done}/${widget.total}',
+                        icon: PhosphorIconsRegular.listChecks,
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: StatTile(
+                        label: 'Volume',
+                        value: formatVolume(
+                          widget.volume * reveal(0.22, 0.95),
+                        ),
+                        icon: PhosphorIconsRegular.chartBar,
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: StatTile(
+                        label: 'Time',
+                        value: formatDuration(
+                          Duration(
+                            milliseconds:
+                                (widget.elapsed.inMilliseconds *
+                                        reveal(0.22, 0.95))
+                                    .round(),
+                          ),
+                        ),
+                        icon: PhosphorIconsRegular.timer,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            if (widget.prExerciseNames.isNotEmpty) ...[
+              rise(
+                Transform.scale(
+                  scale: 0.96 + 0.04 * reveal(0.42, 0.82, Curves.easeOutBack),
+                  child: _SessionPrCard(
+                    prExerciseNames: widget.prExerciseNames,
+                  ),
+                ),
+                0.4,
+                0.8,
+              ),
+              const SizedBox(height: 12),
             ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        OutlinedButton.icon(
-          onPressed: onReview,
-          icon: const Icon(PhosphorIconsRegular.listBullets, size: 18),
-          label: const Text('Review every set'),
-        ),
-      ],
+            if (widget.muscleVolumeByGroup.isNotEmpty) ...[
+              rise(
+                _MuscleVolumeCard(
+                  muscleVolumeByGroup: widget.muscleVolumeByGroup,
+                ),
+                0.5,
+                0.9,
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (widget.targetInputs.isNotEmpty) ...[
+              rise(
+                _TargetInputsCard(targetInputs: widget.targetInputs),
+                0.54,
+                0.94,
+              ),
+              const SizedBox(height: 12),
+            ],
+            rise(
+              Container(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
+                decoration: calmCardDecoration(theme),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      PhosphorIconsFill.sparkle,
+                      size: 17,
+                      color: scheme.primary,
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        'Next targets are written from the sets you just '
+                        'logged. Finish the workout to save them.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          height: 1.45,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              0.58,
+              1.0,
+              dy: 10,
+            ),
+            const SizedBox(height: 14),
+            rise(
+              OutlinedButton.icon(
+                onPressed: widget.onReview,
+                icon: const Icon(PhosphorIconsRegular.listBullets, size: 18),
+                label: const Text('Review every set'),
+              ),
+              0.68,
+              1.0,
+              dy: 8,
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -1854,6 +2112,72 @@ class _MuscleVolumeCard extends StatelessWidget {
               ],
             ),
             if (i < top.length - 1) const SizedBox(height: 8),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _TargetInputsCard extends StatelessWidget {
+  const _TargetInputsCard({required this.targetInputs});
+
+  final List<({String name, String summary})> targetInputs;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
+      decoration: calmCardDecoration(theme),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Drives your next targets',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Best working set per exercise this session.',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+              letterSpacing: 0,
+            ),
+          ),
+          const SizedBox(height: 9),
+          for (var i = 0; i < targetInputs.length; i++) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    targetInputs[i].name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  targetInputs[i].summary,
+                  maxLines: 1,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            if (i < targetInputs.length - 1) const SizedBox(height: 7),
           ],
         ],
       ),

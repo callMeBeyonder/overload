@@ -42,6 +42,7 @@ class Exercise extends Equatable {
     this.archived = false,
     this.profileKind,
     this.metricType = MetricType.loadReps,
+    this.motionOverride,
   });
 
   final int id;
@@ -61,6 +62,10 @@ class Exercise extends Equatable {
   /// null to infer it from the exercise name.
   final String? profileKind;
 
+  /// Explicit animation template (an `ExerciseMotionKind` name), or null to
+  /// infer the motion from the name and muscle group.
+  final String? motionOverride;
+
   Exercise copyWith({
     int? id,
     String? name,
@@ -77,6 +82,8 @@ class Exercise extends Equatable {
     String? profileKind,
     bool clearProfileKind = false,
     String? metricType,
+    String? motionOverride,
+    bool clearMotionOverride = false,
   }) {
     return Exercise(
       id: id ?? this.id,
@@ -94,6 +101,9 @@ class Exercise extends Equatable {
       archived: archived ?? this.archived,
       profileKind: clearProfileKind ? null : (profileKind ?? this.profileKind),
       metricType: metricType ?? this.metricType,
+      motionOverride: clearMotionOverride
+          ? null
+          : (motionOverride ?? this.motionOverride),
     );
   }
 
@@ -112,6 +122,7 @@ class Exercise extends Equatable {
     archived,
     profileKind,
     metricType,
+    motionOverride,
   ];
 }
 
@@ -263,6 +274,7 @@ class WorkoutSession extends Equatable {
   const WorkoutSession({
     required this.id,
     this.routineId,
+    this.routineName,
     this.blockId,
     this.blockWeek,
     required this.startedAt,
@@ -272,6 +284,10 @@ class WorkoutSession extends Equatable {
 
   final int id;
   final int? routineId;
+
+  /// Routine name snapshot captured when the session starts, so history keeps
+  /// showing it after the routine is deleted.
+  final String? routineName;
   final int? blockId;
   final int? blockWeek;
   final DateTime startedAt;
@@ -284,6 +300,7 @@ class WorkoutSession extends Equatable {
   List<Object?> get props => [
     id,
     routineId,
+    routineName,
     blockId,
     blockWeek,
     startedAt,
@@ -429,6 +446,7 @@ class SetLog extends Equatable {
   bool get isDone => completed && !isWarmup;
 
   SetLog copyWith({
+    int? setNumber,
     double? targetWeight,
     int? targetReps,
     int? targetRir,
@@ -453,7 +471,7 @@ class SetLog extends Equatable {
     return SetLog(
       id: id,
       sessionExerciseId: sessionExerciseId,
-      setNumber: setNumber,
+      setNumber: setNumber ?? this.setNumber,
       targetWeight: targetWeight ?? this.targetWeight,
       targetReps: targetReps ?? this.targetReps,
       targetRir: targetRir ?? this.targetRir,
@@ -635,6 +653,7 @@ class WorkoutSummary extends Equatable {
     required this.totalSets,
     required this.volume,
     required this.duration,
+    this.prCount = 0,
   });
 
   final int sessionId;
@@ -645,6 +664,9 @@ class WorkoutSummary extends Equatable {
   final double volume;
   final Duration duration;
 
+  /// Number of exercises that beat an earlier estimated 1RM in this session.
+  final int prCount;
+
   @override
   List<Object?> get props => [
     sessionId,
@@ -654,6 +676,7 @@ class WorkoutSummary extends Equatable {
     totalSets,
     volume,
     duration,
+    prCount,
   ];
 }
 

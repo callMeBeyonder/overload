@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import '../domain/equipment.dart';
 import '../state/providers.dart';
 import 'widgets/common.dart';
+import 'widgets/skeleton.dart';
 import 'widgets/focus_controls.dart';
 import 'widgets/plate_breakdown.dart';
 import 'widgets/tactile.dart';
@@ -180,7 +181,7 @@ class _EquipmentScreenState extends ConsumerState<EquipmentScreen> {
         ),
       ),
       body: settings.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const ScreenSkeleton(header: false, rows: 5),
         error: (error, _) => ErrorState(
           error: error,
           onRetry: () => ref.invalidate(settingsProvider),

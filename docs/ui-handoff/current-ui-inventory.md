@@ -2,7 +2,7 @@
 
 **Handoff purpose:** describe the app exactly as it exists today — every screen, sheet, state, interaction and data rule — so an external designer or LLM can redesign it without losing features or changing product semantics by accident. This is an inventory, not a redesign proposal.
 
-**Snapshot:** 15 December 2026 · Overload `1.1.0` build `2` · Android package `com.homegym.overload` · Flutter.
+**Snapshot:** 20 December 2026 · Overload `1.2.0` build `3` · Android package `com.homegym.overload` · Flutter.
 
 Current screenshots live in [`screenshots/`](screenshots/):
 
@@ -1647,6 +1647,42 @@ For maintainers or an agent with repository access:
 ---
 
 **End of inventory.** This document describes the app as built at version 1.1.0. Any redesign should be checked against the screens, states, copy and invariants above before implementation.
+
+---
+
+## 11. Redesign delta (20 December 2026)
+
+This section records UI changes made after the December redesign pass. The inventory above still describes the product semantics; where they disagree, this delta wins for presentation only.
+
+### Design system
+- Motion tokens (`AppMotion`): fast 120 ms, base 180 ms, slow 280 ms, enter 420 ms, with standard/exit/spring curves. Every new animation is gated on the platform reduced-motion flag (`MediaQuery.disableAnimationsOf`).
+- New per-brightness keycap edge tokens replace hard-coded orange edges; `labelMedium` is 11 px and `labelSmall` 10.5 px as the functional label floor.
+- New primitives: `KeycapButton`/`EngageButton` press physics, `PressableScale`, `SkeletonBox`/`ScreenSkeleton`, and a code-drawn recovery figure.
+
+### Today
+- Dashboard order: header, first-run welcome card, `Last 7 days` telemetry, resume/next-workout hero, block strip, recovery strip with body map, weekly recap (hidden when there is no data), last workout and a dismissible "How targets work" tip.
+- The block strip is tappable and opens a block/RIR explanation sheet.
+- The weekly recap card adds six-week volume bars.
+
+### Active workout
+- Docked action deck keeps the steppers, RIR selector and primary action visible without scrolling.
+- The movement panel is collapsible, shows the detected pattern label, and offers 0.5x/1x/2x playback.
+- The exercise animation is repaint-only, with auto-framing, a velocity-aware ghost trail, plate-coloured equipment, a labeled tempo bar, blueprint mode when paused/reduced motion, drag-to-scrub and long-press slow motion.
+- The set/rest/completion views cross-fade (instant under reduced motion); the rest view is a large centered dial with the next exercise animated above it.
+- The completion view has a staggered entrance and a "Drives your next targets" card listing the best working set per exercise.
+
+### Other screens
+- Routines: inline set steppers per exercise row; skeletons while loading.
+- Exercise library: muscle-group filter chips and a clear-filters empty action.
+- Exercise editor: movement preview with a detected caption and a template picker (stored in `exercises.motion_override`, schema v14), plus a starting-weight plate preview.
+- History: PR badges on session rows, month grouping, calendar view, and a Hero transition into session detail.
+- Session detail: repeat-workout action and kg wording fix.
+- Plate calculator: "Plates only" vs "With 20 kg bar" toggle, tappable nearest-loadable rows, and copy breakdown.
+- Settings: JSON backup export and restore, a "How Overload works" sheet, and a restyled "What's new".
+
+### Data
+- Schema v14 adds `exercises.motion_override` (nullable text).
+- `WorkoutSummary` gains `prCount`.
 
 
 

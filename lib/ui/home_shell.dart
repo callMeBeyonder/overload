@@ -21,8 +21,15 @@ class HomeShell extends ConsumerStatefulWidget {
   ConsumerState<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends ConsumerState<HomeShell> {
+class _HomeShellState extends ConsumerState<HomeShell>
+    with SingleTickerProviderStateMixin {
   int _index = 0;
+  int _direction = 1;
+  late final AnimationController _tabFade = AnimationController(
+    vsync: this,
+    duration: AppMotion.base,
+    value: 1,
+  );
 
   /// Tabs are built the first time they are opened. IndexedStack keeps every
   /// child alive, so building all five up front made History, Progress and
@@ -45,6 +52,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   @override
   void dispose() {
+    _tabFade.dispose();
     for (final controller in _tabControllers) {
       controller.dispose();
     }
@@ -71,25 +79,60 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  "What's new",
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
+                Row(
+                  children: [
+                    Icon(
+                      PhosphorIconsFill.lightning,
+                      size: 20,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      "What's new",
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 for (final change in changes)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: theme.extension<OverloadTokens>()?.well,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                    ),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('•  '),
-                        Expanded(child: Text(change)),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 5),
+                          child: LedDot(
+                            color: theme.colorScheme.secondary,
+                            size: 7,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            change,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              height: 1.4,
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
@@ -121,9 +164,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     }
     Haptics.tap();
     setState(() {
+      _direction = index > _index ? 1 : -1;
       _visited.add(index);
       _index = index;
     });
+    if (!MediaQuery.disableAnimationsOf(context)) {
+      _tabFade.forward(from: 0);
+    }
   }
 
   /// Builds offstage tabs one per frame, shortly after startup, so the
@@ -160,7 +207,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       controller: _tabControllers[index],
       // Isolate each tab's layer so provider-driven rebuilds of a hidden
       // tab never trigger repaints of the visible one.
-      child: RepaintBoundary(child: screen),
+      // TickerMode pauses the hidden tab's Riverpod subscriptions (and any
+      // animations) instead of letting every data bump rebuild four screens.
+      child: TickerMode(
+        enabled: index == _index,
+        child: RepaintBoundary(child: screen),
+      ),
     );
   }
 
@@ -173,9 +225,26 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           ? SystemUiOverlayStyle.light
           : SystemUiOverlayStyle.dark,
       child: Scaffold(
-        body: IndexedStack(
-          index: _index,
-          children: [for (var index = 0; index < 4; index++) _screenAt(index)],
+        body: AnimatedBuilder(
+          animation: _tabFade,
+          builder: (context, child) {
+            final eased = Curves.easeOutCubic.transform(_tabFade.value);
+            // Slide only: fading the whole tab with Opacity forces a
+            // full-screen saveLayer for the transition, which is the most
+            // expensive thing that happens during navigation.
+            return Transform.translate(
+              // Directional tab transition: forward tabs arrive from the
+              // right, back tabs from the left.
+              offset: Offset(_direction * 18 * (1 - eased), 0),
+              child: child,
+            );
+          },
+          child: IndexedStack(
+            index: _index,
+            children: [
+              for (var index = 0; index < 4; index++) _screenAt(index),
+            ],
+          ),
         ),
         // Docked hairline bar: full width, 1px top border, and the scaffold
         // reserves its height so content never slides underneath it. The
@@ -184,7 +253,14 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         bottomNavigationBar: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _MiniResumeBar(hidden: _index == 0),
+            AnimatedSize(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.bottomCenter,
+              child: _MiniResumeBar(hidden: _index == 0),
+            ),
             Container(
               decoration: BoxDecoration(
                 color: scheme.surface,

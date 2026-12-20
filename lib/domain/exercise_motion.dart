@@ -50,6 +50,48 @@ enum ExerciseMotionKind {
 }
 
 extension ExerciseMotionKindX on ExerciseMotionKind {
+  /// Short pattern name for captions ("Hinge", "Horizontal push").
+  String get label => switch (this) {
+    ExerciseMotionKind.squat => 'Squat',
+    ExerciseMotionKind.hinge => 'Hip hinge',
+    ExerciseMotionKind.hipThrust => 'Hip thrust',
+    ExerciseMotionKind.legPress => 'Leg press',
+    ExerciseMotionKind.lunge => 'Lunge',
+    ExerciseMotionKind.horizontalPush => 'Horizontal push',
+    ExerciseMotionKind.verticalPush => 'Vertical press',
+    ExerciseMotionKind.horizontalPull => 'Horizontal pull',
+    ExerciseMotionKind.verticalPull => 'Vertical pull',
+    ExerciseMotionKind.latPulldown => 'Lat pulldown',
+    ExerciseMotionKind.fly => 'Fly',
+    ExerciseMotionKind.curl => 'Curl',
+    ExerciseMotionKind.triceps => 'Triceps extension',
+    ExerciseMotionKind.lateralRaise => 'Lateral raise',
+    ExerciseMotionKind.shrug => 'Shrug',
+    ExerciseMotionKind.dip => 'Dip',
+    ExerciseMotionKind.pushUp => 'Push-up',
+    ExerciseMotionKind.calfRaise => 'Calf raise',
+    ExerciseMotionKind.legExtension => 'Leg extension',
+    ExerciseMotionKind.legCurl => 'Leg curl',
+    ExerciseMotionKind.legAbduction => 'Hip abduction',
+    ExerciseMotionKind.crunch => 'Crunch',
+    ExerciseMotionKind.hangingRaise => 'Hanging leg raise',
+    ExerciseMotionKind.uprightRow => 'Upright row',
+    ExerciseMotionKind.facePull => 'Face pull',
+    ExerciseMotionKind.reverseFly => 'Reverse fly',
+    ExerciseMotionKind.lyingLegRaise => 'Lying leg raise',
+    ExerciseMotionKind.nordicCurl => 'Nordic curl',
+    ExerciseMotionKind.hyperextension => 'Hyperextension',
+    ExerciseMotionKind.sissySquat => 'Sissy squat',
+    ExerciseMotionKind.stepUp => 'Step-up',
+    ExerciseMotionKind.singleLegSquat => 'Single-leg squat',
+    ExerciseMotionKind.pikePushUp => 'Pike push-up',
+    ExerciseMotionKind.pullover => 'Pullover',
+    ExerciseMotionKind.plank => 'Plank',
+    ExerciseMotionKind.deadBug => 'Dead bug',
+    ExerciseMotionKind.frontRaise => 'Front raise',
+    ExerciseMotionKind.generic => 'General movement',
+  };
+
   /// One-line coaching cue shown under the animation.
   String get cue => switch (this) {
     ExerciseMotionKind.squat =>
@@ -163,7 +205,13 @@ ExerciseMotionKind motionKindFor({
   required String name,
   EquipmentType equipment = EquipmentType.barbell,
   String muscleGroup = '',
+  String? override,
 }) {
+  if (override != null) {
+    for (final kind in ExerciseMotionKind.values) {
+      if (kind.name == override) return kind;
+    }
+  }
   final lower = name.toLowerCase();
   bool has(String needle) => lower.contains(needle);
   bool hasAny(List<String> needles) => needles.any(has);

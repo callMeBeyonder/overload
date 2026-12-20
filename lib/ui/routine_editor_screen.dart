@@ -11,6 +11,7 @@ import 'widgets/app_sheet.dart';
 import 'widgets/bottom_insets.dart';
 import 'widgets/common.dart';
 import 'widgets/focus_controls.dart';
+import 'widgets/skeleton.dart';
 
 class RoutineEditorScreen extends ConsumerWidget {
   const RoutineEditorScreen({super.key, required this.routineId});
@@ -184,6 +185,38 @@ class RoutineEditorScreen extends ConsumerWidget {
     }
   }
 
+  Future<void> _adjustSets(
+    BuildContext context,
+    WidgetRef ref,
+    RoutineExerciseView view,
+    int delta,
+  ) async {
+    final next = (view.sets + delta).clamp(1, 20);
+    if (next == view.sets) return;
+    Haptics.tap();
+    try {
+      await ref
+          .read(repositoryProvider)
+          .updateRoutineExercise(
+            view.routineExercise.id,
+            sets: next,
+            repMin: view.repMin,
+            repMax: view.repMax,
+            restSeconds: view.routineExercise.restSeconds,
+            supersetGroup: view.routineExercise.supersetGroup,
+            autoWarmups: view.routineExercise.autoWarmups,
+          );
+      if (!context.mounted) return;
+      ref.read(routineVersionProvider.notifier).bump();
+    } catch (error) {
+      if (!context.mounted) return;
+      showErrorSnackBar(
+        context,
+        SnackBar(content: Text('Could not update sets: $error')),
+      );
+    }
+  }
+
   Future<void> _move(
     BuildContext context,
     WidgetRef ref,
@@ -287,7 +320,7 @@ class RoutineEditorScreen extends ConsumerWidget {
               label: const Text('Add exercise'),
             ),
       body: detail.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const ScreenSkeleton(header: false, rows: 4),
         error: (error, _) => ErrorState(
           error: error,
           onRetry: () => ref.invalidate(routineDetailProvider(routineId)),
@@ -408,6 +441,8 @@ class RoutineEditorScreen extends ConsumerWidget {
                                 ? null
                                 : () => _move(context, ref, view, 1),
                             onRemove: () => _remove(context, ref, view),
+                            onAdjustSets: (delta) =>
+                                _adjustSets(context, ref, view, delta),
                             onToggleSuperset: () => _toggleSuperset(
                               context,
                               ref,
@@ -588,6 +623,7 @@ class _RoutineExerciseCard extends StatelessWidget {
     required this.onMoveUp,
     required this.onMoveDown,
     required this.onRemove,
+    required this.onAdjustSets,
     required this.onToggleSuperset,
   });
 
@@ -598,6 +634,7 @@ class _RoutineExerciseCard extends StatelessWidget {
   final VoidCallback? onMoveUp;
   final VoidCallback? onMoveDown;
   final VoidCallback onRemove;
+  final ValueChanged<int> onAdjustSets;
   final VoidCallback onToggleSuperset;
 
   @override
@@ -710,6 +747,42 @@ class _RoutineExerciseCard extends StatelessWidget {
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        _InlineStepButton(
+                          icon: PhosphorIconsRegular.minus,
+                          tooltip: 'Fewer sets',
+                          onPressed: view.sets > 1
+                              ? () => onAdjustSets(-1)
+                              : null,
+                        ),
+                        Semantics(
+                          label: '${view.sets} sets',
+                          excludeSemantics: true,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: Text(
+                              '${view.sets} ${view.sets == 1 ? 'set' : 'sets'}',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: scheme.onSurfaceVariant,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        _InlineStepButton(
+                          icon: PhosphorIconsRegular.plus,
+                          tooltip: 'More sets',
+                          onPressed: view.sets < 20
+                              ? () => onAdjustSets(1)
+                              : null,
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -796,6 +869,42 @@ typedef _RoutineExerciseEdit = ({
   int restSeconds,
   bool autoWarmups,
 });
+
+class _InlineStepButton extends StatelessWidget {
+  const _InlineStepButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return IconButton(
+      onPressed: onPressed,
+      tooltip: tooltip,
+      icon: Icon(icon, size: 16),
+      constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+      padding: EdgeInsets.zero,
+      visualDensity: VisualDensity.compact,
+      style: IconButton.styleFrom(
+        foregroundColor: scheme.onSurface,
+        disabledForegroundColor: scheme.onSurfaceVariant.withValues(
+          alpha: 0.35,
+        ),
+        backgroundColor: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(color: scheme.outlineVariant),
+        ),
+      ),
+    );
+  }
+}
 
 class _RoutineExerciseSheet extends StatefulWidget {
   const _RoutineExerciseSheet({required this.view});
@@ -1066,7 +1175,7 @@ class _ExercisePickerSheetState extends ConsumerState<_ExercisePickerSheet> {
             const SizedBox(height: 12),
             Expanded(
               child: exercises.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
+                loading: () => const ScreenSkeleton(header: false, rows: 5),
                 error: (error, _) => ErrorState(
                   error: error,
                   onRetry: () => ref.invalidate(exercisesProvider),

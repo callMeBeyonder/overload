@@ -78,6 +78,32 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('tempo variants and Meadows Row animate through a full cycle', (
+    tester,
+  ) async {
+    for (final name in [
+      'Barbell Bench Press (1s Pause)',
+      'Romanian Deadlift (4s Lowering)',
+      'Meadows Row',
+      'Pull-Up',
+    ]) {
+      await tester.pumpWidget(
+        _host(
+          ExerciseAnimation.preview(
+            name: name,
+            equipment: EquipmentType.barbell,
+            height: 150,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.pump(const Duration(milliseconds: 1400));
+      await tester.pump(const Duration(milliseconds: 1400));
+      expect(tester.takeException(), isNull, reason: name);
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('reduced motion shows a static figure', (tester) async {
     await tester.pumpWidget(
       _host(

@@ -161,6 +161,7 @@ class ExerciseProfile {
       'lean-away',
       'step-up',
       'pistol',
+      'meadows row',
     ]);
     final inferredMachine =
         equipment == EquipmentType.machine ||

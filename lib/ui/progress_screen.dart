@@ -20,6 +20,7 @@ import 'widgets/auto_explanation_sheet.dart';
 import 'widgets/block_pill.dart';
 import 'widgets/bottom_insets.dart';
 import 'widgets/common.dart';
+import 'widgets/skeleton.dart';
 import 'widgets/focus_controls.dart';
 import 'widgets/tactile.dart';
 
@@ -174,9 +175,21 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
               child: Column(
                 children: [
-                  const ScreenHeader(
-                    kicker: 'Telemetry & records',
-                    title: 'Progress',
+                  Row(
+                    children: [
+                      if (Navigator.of(context).canPop())
+                        IconButton(
+                          tooltip: 'Back',
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          icon: const Icon(PhosphorIconsRegular.arrowLeft),
+                        ),
+                      const Expanded(
+                        child: ScreenHeader(
+                          kicker: 'Telemetry & records',
+                          title: 'Progress',
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   TactileSegmented(
@@ -334,9 +347,12 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
                               const SizedBox(height: 12),
                               _TargetCard(
                                 exercise: exercise,
-                                preview: effective.value,
+                                target: effective,
                                 block: block,
                                 inventory: inventory,
+                                onRetry: () => ref.invalidate(
+                                  effectiveTargetProvider(exercise.id),
+                                ),
                               ),
                               if (block != null) ...[
                                 const SizedBox(height: 8),
@@ -428,6 +444,7 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
                                       _TrendCard(
                                         metric: metric,
                                         points: data,
+                                        equipment: exercise.equipment,
                                         onMetricChanged: (value) =>
                                             setState(() => _metric = value),
                                       ),
@@ -441,11 +458,13 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
                                         const SizedBox(height: 14),
                                         _BestByRepsCard(
                                           entries: bestByReps.value!,
+                                          equipment: exercise.equipment,
                                         ),
                                       ],
                                       const SizedBox(height: 14),
                                       _RecentSessionsCard(
                                         points: data.reversed.take(6).toList(),
+                                        equipment: exercise.equipment,
                                       ),
                                       const SizedBox(height: 14),
                                       const StrengthScoreTrendCard(),
@@ -580,15 +599,19 @@ class _BlockLine extends StatelessWidget {
 class _TargetCard extends StatelessWidget {
   const _TargetCard({
     required this.exercise,
-    required this.preview,
+    required this.target,
     required this.block,
     required this.inventory,
+    this.onRetry,
   });
 
   final Exercise exercise;
-  final ExercisePreview? preview;
+  final AsyncValue<ExercisePreview?> target;
   final BlockContext? block;
   final EquipmentInventory inventory;
+  final VoidCallback? onRetry;
+
+  ExercisePreview? get preview => target.value;
 
   String _weightText(double? weight) {
     switch (exercise.equipment) {
@@ -670,6 +693,43 @@ class _TargetCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    if (!target.hasValue && target.isLoading) {
+      return Container(
+        height: 132,
+        padding: const EdgeInsets.all(16),
+        decoration: calmCardDecoration(theme),
+        child: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SkeletonBox(width: 96, height: 12),
+            SizedBox(height: 12),
+            SkeletonBox(width: 150, height: 30),
+            SizedBox(height: 10),
+            SkeletonBox(width: 190, height: 12),
+          ],
+        ),
+      );
+    }
+    if (!target.hasValue && target.hasError) {
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: calmCardDecoration(theme),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Could not load the next target.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            if (onRetry != null)
+              TextButton(onPressed: onRetry, child: const Text('Retry')),
+          ],
+        ),
+      );
+    }
     final weight =
         preview?.nextWeight ??
         AutoProgressionEngine(
@@ -916,11 +976,13 @@ class _TrendCard extends StatefulWidget {
   const _TrendCard({
     required this.metric,
     required this.points,
+    required this.equipment,
     required this.onMetricChanged,
   });
 
   final _ProgressMetric metric;
   final List<ExerciseHistoryPoint> points;
+  final EquipmentType equipment;
   final ValueChanged<_ProgressMetric> onMetricChanged;
 
   @override
@@ -964,12 +1026,27 @@ class _TrendCardState extends State<_TrendCard> {
 
   @override
   Widget build(BuildContext context) {
-    final metric = widget.metric;
     final points = widget.points;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final tokens =
         Theme.of(context).extension<OverloadTokens>() ?? OverloadTokens.light;
+
+    // Pure bodyweight has no external-load e1RM; only show added-load
+    // metrics when the exercise actually has added load history.
+    final hasAddedLoad = points.any((point) => point.topWeight > 0);
+    final availableMetrics = widget.equipment == EquipmentType.bodyweight
+        ? <_ProgressMetric>[
+            _ProgressMetric.totalReps,
+            if (hasAddedLoad) ...[
+              _ProgressMetric.topWeight,
+              _ProgressMetric.volume,
+            ],
+          ]
+        : _ProgressMetric.values;
+    final metric = availableMetrics.contains(widget.metric)
+        ? widget.metric
+        : availableMetrics.first;
 
     // Keep the chart readable on a phone; the recent list still shows more.
     final visible = points.length > 12
@@ -1131,33 +1208,38 @@ class _TrendCardState extends State<_TrendCard> {
                   children: [
                     for (
                       var pillIndex = 0;
-                      pillIndex < _ProgressMetric.values.length;
+                      pillIndex < availableMetrics.length;
                       pillIndex++
                     ) ...[
                       if (pillIndex > 0) const SizedBox(width: 4),
                       Semantics(
-                        key: _metricKeys[pillIndex],
+                        key:
+                            _metricKeys[_ProgressMetric.values.indexOf(
+                              availableMetrics[pillIndex],
+                            )],
                         button: true,
-                        selected: _ProgressMetric.values[pillIndex] == metric,
-                        label: _ProgressMetric.values[pillIndex].label,
+                        selected: availableMetrics[pillIndex] == metric,
+                        label: availableMetrics[pillIndex].label,
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: () {
                             Haptics.tap();
-                            final selected = _ProgressMetric.values[pillIndex];
+                            final selected = availableMetrics[pillIndex];
                             widget.onMetricChanged(selected);
                             WidgetsBinding.instance.addPostFrameCallback((_) {
                               _scrollToMetric(selected);
                             });
                           },
                           child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 160),
+                            duration: MediaQuery.disableAnimationsOf(context)
+                                ? Duration.zero
+                                : const Duration(milliseconds: 160),
                             curve: Curves.easeOutCubic,
                             constraints: const BoxConstraints(minHeight: 44),
                             alignment: Alignment.center,
                             padding: const EdgeInsets.symmetric(horizontal: 14),
                             decoration: BoxDecoration(
-                              color: _ProgressMetric.values[pillIndex] == metric
+                              color: availableMetrics[pillIndex] == metric
                                   ? scheme.primary
                                   : Colors.transparent,
                               borderRadius: BorderRadius.circular(6),
@@ -1166,23 +1248,19 @@ class _TrendCardState extends State<_TrendCard> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  _ProgressMetric.values[pillIndex].icon,
+                                  availableMetrics[pillIndex].icon,
                                   size: 14,
-                                  color:
-                                      _ProgressMetric.values[pillIndex] ==
-                                          metric
+                                  color: availableMetrics[pillIndex] == metric
                                       ? scheme.onPrimary
                                       : scheme.onSurfaceVariant,
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
-                                  _ProgressMetric.values[pillIndex].shortLabel,
+                                  availableMetrics[pillIndex].shortLabel,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.labelSmall?.copyWith(
-                                    color:
-                                        _ProgressMetric.values[pillIndex] ==
-                                            metric
+                                    color: availableMetrics[pillIndex] == metric
                                         ? scheme.onPrimary
                                         : scheme.onSurfaceVariant,
                                     fontFamily: AppTheme.monoFontFamily,
@@ -1483,7 +1561,14 @@ class _RecordsCard extends StatelessWidget {
 
   String _bestVolume() {
     final value = records?.bestVolume ?? 0;
+    if (value <= 0) return '—';
     return '${formatCompactNumber(value)} kg';
+  }
+
+  String _best1Rm() {
+    final value = records?.bestEstimated1Rm ?? 0;
+    if (equipment == EquipmentType.bodyweight || value <= 0) return '—';
+    return '${formatWeight(value)} kg';
   }
 
   @override
@@ -1510,9 +1595,7 @@ class _RecordsCard extends StatelessWidget {
               Expanded(
                 child: StatTile(
                   label: 'Best 1RM',
-                  value: loaded
-                      ? '${formatWeight(records!.bestEstimated1Rm)} kg'
-                      : '—',
+                  value: loaded ? _best1Rm() : '—',
                   icon: PhosphorIconsRegular.trendUp,
                 ),
               ),
@@ -1545,9 +1628,10 @@ class _RecordsCard extends StatelessWidget {
 }
 
 class _BestByRepsCard extends StatelessWidget {
-  const _BestByRepsCard({required this.entries});
+  const _BestByRepsCard({required this.entries, required this.equipment});
 
   final List<BestSetByReps> entries;
+  final EquipmentType equipment;
 
   @override
   Widget build(BuildContext context) {
@@ -1555,6 +1639,20 @@ class _BestByRepsCard extends StatelessWidget {
 
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+
+    String weightLabel(BestSetByReps entry) {
+      if (equipment == EquipmentType.bodyweight) {
+        return entry.weight <= 0
+            ? 'Bodyweight'
+            : '+${formatWeight(entry.weight)} kg';
+      }
+      return '${formatWeight(entry.weight)} kg';
+    }
+
+    String e1rmLabel(BestSetByReps entry) {
+      if (entry.e1rm <= 0 || equipment == EquipmentType.bodyweight) return '—';
+      return '~${formatWeight(entry.e1rm)} kg';
+    }
 
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
@@ -1591,7 +1689,7 @@ class _BestByRepsCard extends StatelessWidget {
                   ),
                   Expanded(
                     child: Text(
-                      '${formatWeight(entries[index].weight)} kg',
+                      weightLabel(entries[index]),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodyMedium?.copyWith(
@@ -1604,7 +1702,7 @@ class _BestByRepsCard extends StatelessWidget {
                   SizedBox(
                     width: 96,
                     child: Text(
-                      '~${formatWeight(entries[index].e1rm)} kg',
+                      e1rmLabel(entries[index]),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.end,
@@ -1625,9 +1723,10 @@ class _BestByRepsCard extends StatelessWidget {
 }
 
 class _RecentSessionsCard extends StatelessWidget {
-  const _RecentSessionsCard({required this.points});
+  const _RecentSessionsCard({required this.points, required this.equipment});
 
   final List<ExerciseHistoryPoint> points;
+  final EquipmentType equipment;
 
   @override
   Widget build(BuildContext context) {
@@ -1658,7 +1757,7 @@ class _RecentSessionsCard extends StatelessWidget {
             const SizedBox(height: 6),
             for (var index = 0; index < points.length; index++) ...[
               if (index > 0) Divider(height: 1, color: scheme.outlineVariant),
-              _RecentSessionRow(point: points[index]),
+              _RecentSessionRow(point: points[index], equipment: equipment),
             ],
           ],
         ),
@@ -1668,9 +1767,19 @@ class _RecentSessionsCard extends StatelessWidget {
 }
 
 class _RecentSessionRow extends StatelessWidget {
-  const _RecentSessionRow({required this.point});
+  const _RecentSessionRow({required this.point, required this.equipment});
 
   final ExerciseHistoryPoint point;
+  final EquipmentType equipment;
+
+  String get _weightLabel {
+    if (equipment == EquipmentType.bodyweight) {
+      return point.topWeight <= 0
+          ? 'Bodyweight'
+          : '+${formatWeight(point.topWeight)} kg';
+    }
+    return '${formatWeight(point.topWeight)} kg';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1732,7 +1841,7 @@ class _RecentSessionRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
-                  '${formatWeight(point.topWeight)} kg',
+                  _weightLabel,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w800,
                   ),

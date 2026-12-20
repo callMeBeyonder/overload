@@ -42,10 +42,15 @@ class _SeedRoutineItem {
 }
 
 class _SeedRoutine {
-  const _SeedRoutine({required this.name, required this.items});
+  const _SeedRoutine({
+    required this.name,
+    required this.items,
+    this.inRotation = false,
+  });
 
   final String name;
   final List<_SeedRoutineItem> items;
+  final bool inRotation;
 }
 
 const List<_SeedExercise> _seedExercises = [
@@ -225,6 +230,7 @@ const List<_SeedExercise> _seedExercises = [
     repMax: 12,
     restSeconds: 120,
     startingWeight: 0,
+    notes: 'Add weight once you hit 3 × 12 cleanly.',
   ),
   _SeedExercise(
     name: 'Chin-Up',
@@ -325,6 +331,29 @@ const List<_SeedExercise> _seedExercises = [
     restSeconds: 90,
     notes: 'Lower for two to three seconds on every rep.',
   ),
+  _SeedExercise(
+    name: 'Chest-Supported Dumbbell Row (45° Elbow Flare)',
+    equipment: EquipmentType.dumbbell,
+    muscleGroup: 'Back',
+    repMin: 8,
+    repMax: 12,
+    restSeconds: 120,
+    notes:
+        'Chest on a 45° incline pad. Let the elbows flare about 45° and '
+        'row to the lower ribs.',
+  ),
+  _SeedExercise(
+    name: 'Meadows Row',
+    equipment: EquipmentType.barbell,
+    muscleGroup: 'Back',
+    repMin: 8,
+    repMax: 12,
+    restSeconds: 60,
+    notes:
+        'Each arm — barbell in a landmine or wedged in a corner. '
+        'Rest 1:00–1:30 before switching arms (or ~45s switch + 2:00 after '
+        'finishing both arms).',
+  ),
 ];
 
 const List<_SeedRoutine> _seedRoutines = [
@@ -363,6 +392,7 @@ const List<_SeedRoutine> _seedRoutines = [
   ),
   _SeedRoutine(
     name: 'Session P — Push',
+    inRotation: true,
     items: [
       _SeedRoutineItem(
         'Barbell Bench Press (1s Pause)',
@@ -376,14 +406,14 @@ const List<_SeedRoutine> _seedRoutines = [
         sets: 3,
         repMin: 8,
         repMax: 10,
-        restSeconds: 150,
+        restSeconds: 120,
       ),
       _SeedRoutineItem(
         'Lean-Away Dumbbell Lateral Raise',
         sets: 3,
         repMin: 12,
         repMax: 20,
-        restSeconds: 60,
+        restSeconds: 90,
       ),
       _SeedRoutineItem(
         'Overhead Dumbbell Triceps Extension',
@@ -395,14 +425,29 @@ const List<_SeedRoutine> _seedRoutines = [
     ],
   ),
   _SeedRoutine(
-    name: 'Session Q — Delts & Arms',
+    name: 'Session Q — Pull, Delts & Arms',
+    inRotation: true,
     items: [
       _SeedRoutineItem(
+        'Pull-Up',
+        sets: 3,
+        repMin: 6,
+        repMax: 12,
+        restSeconds: 150,
+      ),
+      _SeedRoutineItem(
+        'Meadows Row',
+        sets: 3,
+        repMin: 8,
+        repMax: 12,
+        restSeconds: 60,
+      ),
+      _SeedRoutineItem(
         'Lean-Away Dumbbell Lateral Raise',
-        sets: 4,
+        sets: 3,
         repMin: 12,
         repMax: 20,
-        restSeconds: 60,
+        restSeconds: 90,
       ),
       _SeedRoutineItem(
         'Incline Dumbbell Preacher Curl',
@@ -412,15 +457,8 @@ const List<_SeedRoutine> _seedRoutines = [
         restSeconds: 90,
       ),
       _SeedRoutineItem(
-        'Chest-Supported Reverse Fly',
-        sets: 3,
-        repMin: 12,
-        repMax: 20,
-        restSeconds: 60,
-      ),
-      _SeedRoutineItem(
         'Hammer Curl (2–3s Lowering)',
-        sets: 3,
+        sets: 2,
         repMin: 10,
         repMax: 12,
         restSeconds: 90,
@@ -2136,7 +2174,10 @@ Future<void> ensureNippardProgramsIfNeeded(AppDatabase db) async {
 
   await db.transaction(() async {
     if (missingRoutines.isNotEmpty) {
-      final exerciseIds = await _ensureExercises(db, _nippardExercises);
+      final exerciseIds = await _ensureExercises(db, [
+        ..._seedExercises,
+        ..._nippardExercises,
+      ]);
       var position = 0;
       for (final routine in existingRoutines) {
         if (routine.position >= position) {
@@ -2923,7 +2964,11 @@ Future<void> ensureFitnessFaqProgramsIfNeeded(AppDatabase db) async {
 
   await db.transaction(() async {
     if (missingRoutines.isNotEmpty) {
-      final exerciseIds = await _ensureExercises(db, _fitnessFaqExercises);
+      final exerciseIds = await _ensureExercises(db, [
+        ..._seedExercises,
+        ..._nippardExercises,
+        ..._fitnessFaqExercises,
+      ]);
       var position = 0;
       for (final routine in existingRoutines) {
         if (routine.position >= position) {
@@ -2953,12 +2998,56 @@ Future<void> ensureFitnessFaqProgramsIfNeeded(AppDatabase db) async {
   });
 }
 
+/// Stamps shipped routines with their template key once on upgraded installs.
+///
+/// Only unambiguous names are stamped; a user-created routine whose name
+/// collides with a template stays keyless and is left alone by
+/// [restoreDefaultRoutines].
+Future<void> ensureRoutineTemplateKeysIfNeeded(AppDatabase db) async {
+  const markerKey = 'routine_template_keys_v1';
+  final marker = await (db.select(
+    db.appSettings,
+  )..where((table) => table.key.equals(markerKey))).getSingleOrNull();
+  if (marker != null) return;
+
+  await db.transaction(() async {
+    final routines = await db.select(db.routines).get();
+    final counts = <String, int>{};
+    for (final routine in routines) {
+      counts[routine.name] = (counts[routine.name] ?? 0) + 1;
+    }
+    final knownNames = <String>{
+      for (final routine in _seedRoutines) routine.name,
+      for (final routine in _nippardRoutines) routine.name,
+      for (final routine in _fitnessFaqRoutines) routine.name,
+      _legacySessionQName,
+    };
+    for (final routine in routines) {
+      if (routine.templateKey != null) continue;
+      if (!knownNames.contains(routine.name)) continue;
+      if ((counts[routine.name] ?? 0) != 1) continue;
+      await (db.update(db.routines)
+            ..where((table) => table.id.equals(routine.id)))
+          .write(RoutinesCompanion(templateKey: Value(routine.name)));
+    }
+    await db
+        .into(db.appSettings)
+        .insertOnConflictUpdate(
+          AppSettingsCompanion.insert(key: markerKey, value: '1'),
+        );
+  });
+}
+
 Future<void> seedIfNeeded(AppDatabase db) async {
-  final existingExercises = await db.select(db.exercises).get();
+  // Only emptiness matters here: fetching the whole exercise table on every
+  // launch was pure startup cost.
+  final existingExercise = await (db.select(
+    db.exercises,
+  )..limit(1)).getSingleOrNull();
   // Once any exercise exists this is not a fresh install. Never re-create the
   // seed routines: a lifter who deleted them should not see them resurrected
   // on the next launch.
-  if (existingExercises.isNotEmpty) return;
+  if (existingExercise != null) return;
 
   await db.transaction(() async {
     final exerciseIds = await _ensureExercises(db, _seedExercises);
@@ -2980,6 +3069,55 @@ Future<void> seedIfNeeded(AppDatabase db) async {
   });
 }
 
+const _sessionPName = 'Session P — Push';
+const _sessionQName = 'Session Q — Pull, Delts & Arms';
+const _legacySessionQName = 'Session Q — Delts & Arms';
+
+/// Exercises the Session P / Session Q plan needs in the library.
+const Set<String> _planExerciseNames = {
+  'Barbell Bench Press (1s Pause)',
+  'Incline Dumbbell Press (30°)',
+  'Lean-Away Dumbbell Lateral Raise',
+  'Overhead Dumbbell Triceps Extension',
+  'Pull-Up',
+  'Meadows Row',
+  'Incline Dumbbell Preacher Curl',
+  'Hammer Curl (2–3s Lowering)',
+};
+
+/// The Session Q template as it shipped before the Pull, Delts & Arms
+/// revision. Only used to recognize a routine the lifter never edited.
+const List<_SeedRoutineItem> _legacySessionQItems = [
+  _SeedRoutineItem(
+    'Lean-Away Dumbbell Lateral Raise',
+    sets: 4,
+    repMin: 12,
+    repMax: 20,
+    restSeconds: 60,
+  ),
+  _SeedRoutineItem(
+    'Incline Dumbbell Preacher Curl',
+    sets: 3,
+    repMin: 8,
+    repMax: 10,
+    restSeconds: 90,
+  ),
+  _SeedRoutineItem(
+    'Chest-Supported Reverse Fly',
+    sets: 3,
+    repMin: 12,
+    repMax: 20,
+    restSeconds: 60,
+  ),
+  _SeedRoutineItem(
+    'Hammer Curl (2–3s Lowering)',
+    sets: 3,
+    repMin: 10,
+    repMax: 12,
+    restSeconds: 90,
+  ),
+];
+
 /// Adds the Session P / Session Q plan to an existing install exactly once.
 ///
 /// A settings marker prevents the plan from being re-created if the lifter
@@ -2991,16 +3129,7 @@ Future<void> ensurePlanIfNeeded(AppDatabase db) async {
   )..where((table) => table.key.equals(markerKey))).getSingleOrNull();
   if (marker != null) return;
 
-  const planRoutineNames = {'Session P — Push', 'Session Q — Delts & Arms'};
-  const planExerciseNames = {
-    'Barbell Bench Press (1s Pause)',
-    'Incline Dumbbell Press (30°)',
-    'Lean-Away Dumbbell Lateral Raise',
-    'Overhead Dumbbell Triceps Extension',
-    'Incline Dumbbell Preacher Curl',
-    'Chest-Supported Reverse Fly',
-    'Hammer Curl (2–3s Lowering)',
-  };
+  const planRoutineNames = {_sessionPName, _sessionQName};
 
   final existingRoutines = await db.select(db.routines).get();
   final existingNames = {for (final routine in existingRoutines) routine.name};
@@ -3015,7 +3144,7 @@ Future<void> ensurePlanIfNeeded(AppDatabase db) async {
   await db.transaction(() async {
     if (missingRoutines.isNotEmpty) {
       final planExercises = _seedExercises
-          .where((exercise) => planExerciseNames.contains(exercise.name))
+          .where((exercise) => _planExerciseNames.contains(exercise.name))
           .toList();
       final exerciseIds = await _ensureExercises(db, planExercises);
       var position = 0;
@@ -3036,14 +3165,415 @@ Future<void> ensurePlanIfNeeded(AppDatabase db) async {
   });
 }
 
+/// Upgrades the Session P / Session Q plan to the current templates once.
+///
+/// The routines are edited in place, so their ids survive and workout
+/// history, rotation order and exercise progression stay untouched. A
+/// routine the lifter customized no longer matches the previous template and
+/// is left alone; “Reset default routines” in Settings restores it on demand.
+Future<void> ensurePlanV2IfNeeded(AppDatabase db) async {
+  const markerKey = 'plan_pq_v2';
+  final marker = await (db.select(
+    db.appSettings,
+  )..where((table) => table.key.equals(markerKey))).getSingleOrNull();
+  if (marker != null) return;
+
+  await db.transaction(() async {
+    final routines = await db.select(db.routines).get();
+    RoutineRow? find(String name) {
+      for (final routine in routines) {
+        if (routine.name == name) return routine;
+      }
+      return null;
+    }
+
+    final sessionQ = find(_legacySessionQName) ?? find(_sessionQName);
+    if (sessionQ != null &&
+        await _routineMatches(db, sessionQ.id, _legacySessionQItems)) {
+      final exerciseIds = await _ensureExercises(
+        db,
+        _seedExercises
+            .where((exercise) => _planExerciseNames.contains(exercise.name))
+            .toList(),
+      );
+      await _syncRoutineToTemplate(
+        db,
+        sessionQ.id,
+        _seedRoutineNamed(_sessionQName),
+        exerciseIds,
+      );
+      await (db.update(
+        db.routines,
+      )..where((table) => table.id.equals(sessionQ.id))).write(
+        RoutinesCompanion(
+          name: Value(_sessionQName),
+          templateKey: Value(_sessionQName),
+        ),
+      );
+    }
+
+    await db
+        .into(db.appSettings)
+        .insertOnConflictUpdate(
+          AppSettingsCompanion.insert(key: markerKey, value: '1'),
+        );
+  });
+}
+
+/// The Session P / Session Q templates as they shipped in plan v2, used to
+/// recognize an untouched routine before the latest revision.
+const List<_SeedRoutineItem> _v2SessionPItems = [
+  _SeedRoutineItem(
+    'Barbell Bench Press (1s Pause)',
+    sets: 3,
+    repMin: 6,
+    repMax: 8,
+    restSeconds: 150,
+  ),
+  _SeedRoutineItem(
+    'Incline Dumbbell Press (30°)',
+    sets: 3,
+    repMin: 8,
+    repMax: 10,
+    restSeconds: 150,
+  ),
+  _SeedRoutineItem(
+    'Lean-Away Dumbbell Lateral Raise',
+    sets: 3,
+    repMin: 12,
+    repMax: 20,
+    restSeconds: 60,
+  ),
+  _SeedRoutineItem(
+    'Overhead Dumbbell Triceps Extension',
+    sets: 4,
+    repMin: 10,
+    repMax: 12,
+    restSeconds: 90,
+  ),
+];
+
+const List<_SeedRoutineItem> _v2SessionQItems = [
+  _SeedRoutineItem('Pull-Up', sets: 3, repMin: 6, repMax: 12, restSeconds: 120),
+  _SeedRoutineItem(
+    'Chest-Supported Dumbbell Row (45° Elbow Flare)',
+    sets: 3,
+    repMin: 8,
+    repMax: 12,
+    restSeconds: 120,
+  ),
+  _SeedRoutineItem(
+    'Lean-Away Dumbbell Lateral Raise',
+    sets: 3,
+    repMin: 12,
+    repMax: 20,
+    restSeconds: 60,
+  ),
+  _SeedRoutineItem(
+    'Incline Dumbbell Preacher Curl',
+    sets: 3,
+    repMin: 8,
+    repMax: 10,
+    restSeconds: 90,
+  ),
+  _SeedRoutineItem(
+    'Hammer Curl (2–3s Lowering)',
+    sets: 2,
+    repMin: 10,
+    repMax: 12,
+    restSeconds: 90,
+  ),
+];
+
+/// Upgrades the Session P / Session Q plan to the current templates once and
+/// makes Session P/Q the only shipped routines in Today's rotation.
+Future<void> ensurePlanV3IfNeeded(AppDatabase db) async {
+  const markerKey = 'plan_pq_v3';
+  final marker = await (db.select(
+    db.appSettings,
+  )..where((table) => table.key.equals(markerKey))).getSingleOrNull();
+  if (marker != null) return;
+
+  await db.transaction(() async {
+    final routines = await db.select(db.routines).get();
+    RoutineRow? find(String name) {
+      for (final routine in routines) {
+        if (routine.name == name) return routine;
+      }
+      return null;
+    }
+
+    final exerciseIds = await _ensureExercises(
+      db,
+      _seedExercises
+          .where((exercise) => _planExerciseNames.contains(exercise.name))
+          .toList(),
+    );
+    // Keep existing installs' Pull-Up note in sync with the shipped cue.
+    await (db.update(db.exercises)..where(
+          (table) =>
+              table.name.equals('Pull-Up') &
+              (table.notes.isNull() | table.notes.trim().equals('')),
+        ))
+        .write(
+          const ExercisesCompanion(
+            notes: Value('Add weight once you hit 3 × 12 cleanly.'),
+          ),
+        );
+
+    final sessionP = find(_sessionPName);
+    if (sessionP != null &&
+        await _routineMatches(db, sessionP.id, _v2SessionPItems)) {
+      await _syncRoutineToTemplate(
+        db,
+        sessionP.id,
+        _seedRoutineNamed(_sessionPName),
+        exerciseIds,
+      );
+      await (db.update(
+        db.routines,
+      )..where((table) => table.id.equals(sessionP.id))).write(
+        const RoutinesCompanion(
+          name: Value(_sessionPName),
+          templateKey: Value(_sessionPName),
+          inRotation: Value(true),
+        ),
+      );
+    }
+
+    final sessionQ = find(_legacySessionQName) ?? find(_sessionQName);
+    if (sessionQ != null &&
+        await _routineMatches(db, sessionQ.id, _v2SessionQItems)) {
+      await _syncRoutineToTemplate(
+        db,
+        sessionQ.id,
+        _seedRoutineNamed(_sessionQName),
+        exerciseIds,
+      );
+      await (db.update(
+        db.routines,
+      )..where((table) => table.id.equals(sessionQ.id))).write(
+        const RoutinesCompanion(
+          name: Value(_sessionQName),
+          templateKey: Value(_sessionQName),
+          inRotation: Value(true),
+        ),
+      );
+    }
+
+    // Rotation: only the shipped Push/Pull plan rotates by default. User-made
+    // routines keep whatever rotation choice the lifter made for them.
+    final allRoutines = await db.select(db.routines).get();
+    for (final routine in allRoutines) {
+      final isPlan =
+          routine.templateKey == _sessionPName ||
+          routine.templateKey == _sessionQName ||
+          routine.name == _sessionPName ||
+          routine.name == _sessionQName ||
+          routine.name == _legacySessionQName;
+      if (isPlan) {
+        if (!routine.inRotation) {
+          await (db.update(db.routines)
+                ..where((table) => table.id.equals(routine.id)))
+              .write(const RoutinesCompanion(inRotation: Value(true)));
+        }
+        continue;
+      }
+      if (routine.templateKey == null) continue;
+      if (routine.inRotation) {
+        await (db.update(db.routines)
+              ..where((table) => table.id.equals(routine.id)))
+            .write(const RoutinesCompanion(inRotation: Value(false)));
+      }
+    }
+
+    await db
+        .into(db.appSettings)
+        .insertOnConflictUpdate(
+          AppSettingsCompanion.insert(key: markerKey, value: '1'),
+        );
+  });
+}
+
+/// Restores the built-in starter routines to their shipped templates,
+/// re-creating any that were deleted.
+///
+/// Workout history, logged sets and exercise progression are untouched:
+/// routines are rewritten in place (or added), never deleted. Routines the
+/// lifter created are left alone. The Session P/Q plan is put back into
+/// rotation, matching how it ships.
+Future<void> restoreDefaultRoutines(AppDatabase db) async {
+  await db.transaction(() async {
+    final exerciseIds = await _ensureExercises(db, _seedExercises);
+    final routines = await db.select(db.routines).get();
+    var position = 0;
+    for (final routine in routines) {
+      if (routine.position >= position) {
+        position = routine.position + 1;
+      }
+    }
+    for (final template in _seedRoutines) {
+      RoutineRow? existing;
+      for (final routine in routines) {
+        final isTemplateKey =
+            routine.templateKey == template.name ||
+            (template.name == _sessionQName &&
+                routine.templateKey == _legacySessionQName);
+        if (isTemplateKey) {
+          existing = routine;
+          break;
+        }
+      }
+      if (existing == null) {
+        await _insertRoutine(db, template, exerciseIds, position++);
+        continue;
+      }
+      final target = existing;
+      await _syncRoutineToTemplate(db, target.id, template, exerciseIds);
+      final isPlanRoutine =
+          template.name == _sessionPName || template.name == _sessionQName;
+      await (db.update(
+        db.routines,
+      )..where((table) => table.id.equals(target.id))).write(
+        RoutinesCompanion(
+          name: Value(template.name),
+          templateKey: Value(template.name),
+          inRotation: isPlanRoutine ? const Value(true) : const Value.absent(),
+        ),
+      );
+    }
+  });
+}
+
+_SeedRoutine _seedRoutineNamed(String name) =>
+    _seedRoutines.firstWhere((routine) => routine.name == name);
+
+/// Whether [routineId] still holds exactly [items] in order (name, sets,
+/// reps and rest) — i.e. the lifter never edited this template.
+Future<bool> _routineMatches(
+  AppDatabase db,
+  int routineId,
+  List<_SeedRoutineItem> items,
+) async {
+  final rows =
+      await (db.select(db.routineExercises).join([
+              innerJoin(
+                db.exercises,
+                db.exercises.id.equalsExp(db.routineExercises.exerciseId),
+              ),
+            ])
+            ..where(db.routineExercises.routineId.equals(routineId))
+            ..orderBy([OrderingTerm.asc(db.routineExercises.position)]))
+          .get();
+  if (rows.length != items.length) return false;
+  for (var index = 0; index < items.length; index++) {
+    final row = rows[index].readTable(db.routineExercises);
+    final exercise = rows[index].readTable(db.exercises);
+    final item = items[index];
+    if (row.supersetGroup != null || row.autoWarmups) return false;
+    if (exercise.name != item.exercise ||
+        (item.sets != null && row.sets != item.sets) ||
+        (item.repMin != null && row.repMin != item.repMin) ||
+        (item.repMax != null && row.repMax != item.repMax) ||
+        (item.restSeconds != null && row.restSeconds != item.restSeconds)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// Rewrites [routineId] to exactly match [template].
+///
+/// Rows for exercises that stay are updated in place, so their ids (and with
+/// them learned rest suggestions and session back-references) survive. Rows
+/// that leave have their session back-reference cleared first, then are
+/// deleted; past sessions keep their own snapshot either way.
+Future<void> _syncRoutineToTemplate(
+  AppDatabase db,
+  int routineId,
+  _SeedRoutine template,
+  Map<String, int> exerciseIds,
+) async {
+  final existing =
+      await (db.select(db.routineExercises)
+            ..where((table) => table.routineId.equals(routineId))
+            ..orderBy([(table) => OrderingTerm.asc(table.position)]))
+          .get();
+  final byExercise = <int, RoutineExerciseRow>{};
+  for (final row in existing) {
+    byExercise.putIfAbsent(row.exerciseId, () => row);
+  }
+  final kept = <int>{};
+  for (var index = 0; index < template.items.length; index++) {
+    final item = template.items[index];
+    final exerciseId = exerciseIds[item.exercise];
+    if (exerciseId == null) continue;
+    final fallback = _seedExercises.firstWhere(
+      (exercise) => exercise.name == item.exercise,
+    );
+    final sets = item.sets ?? 3;
+    final repMin = item.repMin ?? fallback.repMin;
+    final repMax = item.repMax ?? fallback.repMax;
+    final restSeconds = item.restSeconds ?? fallback.restSeconds;
+    final row = byExercise[exerciseId];
+    if (row == null) {
+      await db
+          .into(db.routineExercises)
+          .insert(
+            RoutineExercisesCompanion.insert(
+              routineId: routineId,
+              exerciseId: exerciseId,
+              position: Value(index),
+              sets: Value(sets),
+              repMin: Value(repMin),
+              repMax: Value(repMax),
+              restSeconds: Value(restSeconds),
+            ),
+          );
+      continue;
+    }
+    kept.add(row.id);
+    await (db.update(
+      db.routineExercises,
+    )..where((table) => table.id.equals(row.id))).write(
+      RoutineExercisesCompanion(
+        position: Value(index),
+        sets: Value(sets),
+        repMin: Value(repMin),
+        repMax: Value(repMax),
+        restSeconds: Value(restSeconds),
+        supersetGroup: const Value(null),
+        autoWarmups: const Value(false),
+        suggestedRestSeconds: row.restSeconds == restSeconds
+            ? const Value.absent()
+            : const Value(null),
+      ),
+    );
+  }
+  for (final row in existing) {
+    if (kept.contains(row.id)) continue;
+    await (db.update(db.sessionExercises)
+          ..where((table) => table.routineExerciseId.equals(row.id)))
+        .write(const SessionExercisesCompanion(routineExerciseId: Value(null)));
+    await (db.delete(
+      db.routineExercises,
+    )..where((table) => table.id.equals(row.id))).go();
+  }
+}
+
 Future<Map<String, int>> _ensureExercises(
   AppDatabase db,
   List<_SeedExercise> seeds,
 ) async {
-  final existing = await db.select(db.exercises).get();
-  final ids = <String, int>{
-    for (final exercise in existing) exercise.name: exercise.id,
-  };
+  final existing = await (db.select(
+    db.exercises,
+  )..orderBy([(table) => OrderingTerm.asc(table.id)])).get();
+  final ids = <String, int>{};
+  for (final exercise in existing) {
+    // Deterministic first-row-wins resolution when legacy data contains
+    // duplicate display names.
+    ids.putIfAbsent(exercise.name, () => exercise.id);
+  }
   for (final seed in seeds) {
     if (ids.containsKey(seed.name)) continue;
     final id = await db
@@ -3076,7 +3606,12 @@ Future<void> _insertRoutine(
   final routineId = await db
       .into(db.routines)
       .insert(
-        RoutinesCompanion.insert(name: routine.name, position: Value(position)),
+        RoutinesCompanion.insert(
+          name: routine.name,
+          templateKey: Value(routine.name),
+          position: Value(position),
+          inRotation: Value(routine.inRotation),
+        ),
       );
 
   for (var itemIndex = 0; itemIndex < routine.items.length; itemIndex++) {

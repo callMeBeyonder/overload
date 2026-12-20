@@ -5,6 +5,7 @@ import '../../core/format.dart';
 import '../../core/haptics.dart';
 import '../../core/theme.dart';
 import '../../domain/models.dart';
+import 'tactile.dart';
 
 /// MacroFactor-inspired effort language: red near failure, amber in the
 /// middle, green when plenty of reps are left, blue at the easiest end.
@@ -247,6 +248,7 @@ class RirSelector extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final tokens = theme.extension<OverloadTokens>();
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final radius = BorderRadius.circular(6);
     final neutralFill = tokens?.well ?? scheme.surfaceContainerLowest;
 
@@ -276,50 +278,52 @@ class RirSelector extends StatelessWidget {
             },
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                curve: Curves.easeOutCubic,
-                height: compact ? 44 : 48,
-                decoration: BoxDecoration(
-                  color: isSelected ? semantic : neutralFill,
-                  border: Border.all(
-                    color: isSelected
-                        ? scheme.onSurface
-                        : scheme.outlineVariant,
-                    width: 1,
-                  ),
-                  borderRadius: radius,
-                ),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Text(
-                      '$rir',
-                      style: TextStyle(
-                        fontFamily: AppTheme.monoFontFamily,
-                        fontWeight: FontWeight.w800,
-                        fontSize: compact ? 13 : 14,
-                        color: foreground,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+              child: PressableScale(
+                child: AnimatedContainer(
+                  duration: reduceMotion ? Duration.zero : AppMotion.fast,
+                  curve: AppMotion.standard,
+                  height: compact ? 44 : 48,
+                  decoration: BoxDecoration(
+                    color: isSelected ? semantic : neutralFill,
+                    border: Border.all(
+                      color: isSelected
+                          ? scheme.onSurface
+                          : scheme.outlineVariant,
+                      width: 1,
                     ),
-                    if (isTarget)
-                      Positioned(
-                        bottom: 4,
-                        left: 0,
-                        right: 0,
-                        child: Center(
-                          child: Container(
-                            width: 5,
-                            height: 5,
-                            decoration: BoxDecoration(
-                              color: scheme.secondary,
-                              shape: BoxShape.circle,
+                    borderRadius: radius,
+                  ),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Text(
+                        '$rir',
+                        style: TextStyle(
+                          fontFamily: AppTheme.monoFontFamily,
+                          fontWeight: FontWeight.w800,
+                          fontSize: compact ? 13 : 14,
+                          color: foreground,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      if (isTarget)
+                        Positioned(
+                          bottom: 4,
+                          left: 0,
+                          right: 0,
+                          child: Center(
+                            child: Container(
+                              width: 5,
+                              height: 5,
+                              decoration: BoxDecoration(
+                                color: scheme.secondary,
+                                shape: BoxShape.circle,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

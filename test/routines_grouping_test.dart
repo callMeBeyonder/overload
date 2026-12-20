@@ -23,7 +23,7 @@ void main() {
       'Full Body B',
       'Full Body C',
       'Session P — Push',
-      'Session Q — Delts & Arms',
+      'Session Q — Pull, Delts & Arms',
     ]);
     expect(grouped.programs.map((p) => p.name), [
       'JN Fundamentals',

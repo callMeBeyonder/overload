@@ -25,7 +25,7 @@ class HomeShell extends ConsumerStatefulWidget {
 }
 
 class _HomeShellState extends ConsumerState<HomeShell>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   int _index = 0;
   int _direction = 1;
   late final AnimationController _tabFade = AnimationController(
@@ -47,6 +47,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _showChangelog();
       _prewarmTabs();
@@ -62,11 +63,27 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tabFade.dispose();
     for (final controller in _tabControllers) {
       controller.dispose();
     }
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Leaving the app is a natural checkpoint for the interval-gated backup,
+    // so a long-running session still backs up once a day.
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      unawaited(
+        runAutoCloudBackup(
+          ref.read(databaseProvider),
+          ref.read(repositoryProvider),
+        ),
+      );
+    }
   }
 
   Future<void> _showChangelog() async {

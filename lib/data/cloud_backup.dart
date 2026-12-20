@@ -69,6 +69,21 @@ class CloudBackupInfo {
   final int payloadChars;
 }
 
+/// One uploaded snapshot's metadata (the payload itself stays encrypted).
+class CloudSnapshot {
+  const CloudSnapshot({
+    required this.id,
+    required this.createdAt,
+    required this.schemaVersion,
+    required this.payloadChars,
+  });
+
+  final int id;
+  final DateTime createdAt;
+  final int schemaVersion;
+  final int payloadChars;
+}
+
 /// Default PBKDF2 work factor. Tests lower it via the optional parameter.
 const int kBackupKdfIterations = 60000;
 
@@ -334,12 +349,52 @@ class CloudBackupService {
   }
 
   /// Downloads and decrypts the newest snapshot, or null when none exists.
-  Future<String?> downloadLatest() async {
+  Future<String?> downloadLatest() => _download(null);
+
+  /// Metadata for the newest [limit] snapshots, newest first.
+  Future<List<CloudSnapshot>> listSnapshots({int limit = 20}) async {
     if (!config.isComplete) {
       throw const CloudBackupException('Cloud backup is not configured yet.');
     }
     final response = await _getWithRetry(
-      _endpoint('?select=payload&order=created_at.desc&limit=1'),
+      _endpoint(
+        '?select=id,created_at,schema_version,payload&order=created_at.desc'
+        '&limit=$limit',
+      ),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw CloudBackupException(
+        'Could not list backups (${response.statusCode}): ${response.body}',
+      );
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! List) return const [];
+    return [
+      for (final row in decoded)
+        if (row is Map)
+          CloudSnapshot(
+            id: (row['id'] as num?)?.toInt() ?? 0,
+            createdAt:
+                DateTime.tryParse(row['created_at'] as String? ?? '') ??
+                DateTime.fromMillisecondsSinceEpoch(0),
+            schemaVersion: (row['schema_version'] as num?)?.toInt() ?? 0,
+            payloadChars: (row['payload'] as String?)?.length ?? 0,
+          ),
+    ];
+  }
+
+  /// Downloads and decrypts one specific snapshot.
+  Future<String?> downloadById(int id) => _download('&id=eq.$id');
+
+  Future<String?> _download(String? extraFilter) async {
+    if (!config.isComplete) {
+      throw const CloudBackupException('Cloud backup is not configured yet.');
+    }
+    final response = await _getWithRetry(
+      _endpoint(
+        '?select=payload&order=created_at.desc&limit=1'
+        '${extraFilter ?? ''}',
+      ),
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw CloudBackupException(
@@ -351,6 +406,21 @@ class CloudBackupService {
     final row = decoded.first;
     if (row is! Map || row['payload'] is! String) return null;
     return decryptBackupPayload(config.passphrase, row['payload'] as String);
+  }
+
+  /// Deletes one snapshot by id.
+  Future<void> deleteSnapshot(int id) async {
+    final response = await _send(
+      () => _client.delete(
+        _endpoint('?id=eq.$id'),
+        headers: {..._headers, 'Prefer': 'return=minimal'},
+      ),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw CloudBackupException(
+        'Delete failed (${response.statusCode}): ${response.body}',
+      );
+    }
   }
 
   /// Cheap reachability check used by the settings sheet.

@@ -28,6 +28,7 @@ class _CloudBackupSheetState extends ConsumerState<CloudBackupSheet> {
   int _autoHours = 24;
   DateTime? _lastAt;
   String? _lastError;
+  List<CloudSnapshot> _snapshots = const [];
 
   @override
   void initState() {
@@ -40,13 +41,34 @@ class _CloudBackupSheetState extends ConsumerState<CloudBackupSheet> {
     final hours = await repository.getCloudBackupAutoHours();
     final lastAt = await repository.getCloudBackupLastAt();
     final lastError = await repository.getCloudBackupLastError();
+    final snapshots = await _fetchSnapshots();
     if (!mounted) return;
     setState(() {
       _autoHours = hours;
       _lastAt = lastAt;
       _lastError = lastError;
+      _snapshots = snapshots;
       _loading = false;
     });
+  }
+
+  /// Best effort: a network failure just hides the list.
+  Future<List<CloudSnapshot>> _fetchSnapshots() async {
+    try {
+      final service = CloudBackupService(config: defaultCloudBackupConfig);
+      try {
+        return await service.listSnapshots(limit: 6);
+      } finally {
+        service.close();
+      }
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _reloadSnapshots() async {
+    final snapshots = await _fetchSnapshots();
+    if (mounted) setState(() => _snapshots = snapshots);
   }
 
   void _setStatus(String message, {bool error = false}) {
@@ -100,6 +122,15 @@ class _CloudBackupSheetState extends ConsumerState<CloudBackupSheet> {
     }
   }
 
+  Future<String?> _downloadSnapshot(int id) async {
+    final service = CloudBackupService(config: defaultCloudBackupConfig);
+    try {
+      return await service.downloadById(id);
+    } finally {
+      service.close();
+    }
+  }
+
   Future<void> _verify() {
     return _run(() async {
       final json = await _downloadLatest();
@@ -144,6 +175,7 @@ class _CloudBackupSheetState extends ConsumerState<CloudBackupSheet> {
       final now = DateTime.now();
       await repository.setCloudBackupLastAt(now);
       await repository.setCloudBackupLastError(null);
+      await _reloadSnapshots();
       if (!mounted) return;
       setState(() {
         _lastAt = now;
@@ -160,9 +192,11 @@ class _CloudBackupSheetState extends ConsumerState<CloudBackupSheet> {
     });
   }
 
-  Future<void> _restore() {
+  Future<void> _restore({int? snapshotId}) {
     return _run(() async {
-      final json = await _downloadLatest();
+      final json = snapshotId == null
+          ? await _downloadLatest()
+          : await _downloadSnapshot(snapshotId);
       if (json == null) {
         throw const CloudBackupException('No backup found on the server.');
       }
@@ -215,6 +249,35 @@ class _CloudBackupSheetState extends ConsumerState<CloudBackupSheet> {
       Haptics.success();
       _setStatus('Backup restored${photos > 0 ? ' ($photos photos)' : ''}.');
     });
+  }
+
+  Future<void> _deleteSnapshot(CloudSnapshot snapshot) async {
+    final confirmed = await confirmAction(
+      context,
+      title: 'Delete this snapshot?',
+      message:
+          'The ${_snapshotDate(snapshot)} snapshot is removed from the server. '
+          'Other snapshots and this phone are untouched.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    await _run(() async {
+      final service = CloudBackupService(config: defaultCloudBackupConfig);
+      try {
+        await service.deleteSnapshot(snapshot.id);
+      } finally {
+        service.close();
+      }
+      await _reloadSnapshots();
+      _setStatus('Snapshot deleted.');
+    });
+  }
+
+  String _snapshotDate(CloudSnapshot snapshot) {
+    final at = snapshot.createdAt.toLocal();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${at.day}/${at.month}/${at.year} ${two(at.hour)}:${two(at.minute)}';
   }
 
   Future<void> _setAutoHours(int hours) async {
@@ -437,9 +500,105 @@ class _CloudBackupSheetState extends ConsumerState<CloudBackupSheet> {
                   ),
                 ),
               ],
+              if (_snapshots.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text(
+                  'Recent snapshots',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                for (final snapshot in _snapshots)
+                  _SnapshotRow(
+                    date: _snapshotDate(snapshot),
+                    detail:
+                        'v${snapshot.schemaVersion} · '
+                        '${(snapshot.payloadChars / 1024).toStringAsFixed(1)} KB',
+                    busy: _busy,
+                    onRestore: () => _restore(snapshotId: snapshot.id),
+                    onDelete: () => _deleteSnapshot(snapshot),
+                  ),
+              ],
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// One row of the recent-snapshot list: date, size and per-row actions.
+class _SnapshotRow extends StatelessWidget {
+  const _SnapshotRow({
+    required this.date,
+    required this.detail,
+    required this.busy,
+    required this.onRestore,
+    required this.onDelete,
+  });
+
+  final String date;
+  final String detail;
+  final bool busy;
+  final VoidCallback onRestore;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final tokens = theme.extension<OverloadTokens>();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+      decoration: BoxDecoration(
+        color: tokens?.well ?? scheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  date,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: scheme.onSurface,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  detail,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Restore this snapshot',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            onPressed: busy ? null : onRestore,
+            icon: const Icon(PhosphorIconsRegular.arrowCounterClockwise),
+          ),
+          IconButton(
+            tooltip: 'Delete this snapshot',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            onPressed: busy ? null : onDelete,
+            icon: const Icon(PhosphorIconsRegular.trash),
+          ),
+        ],
       ),
     );
   }

@@ -1229,7 +1229,7 @@ class _ExercisePickerSheetState extends ConsumerState<_ExercisePickerSheet> {
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        leading: Icon(equipmentIcon(exercise.equipment)),
+                        leading: EquipmentGlyph(equipment: exercise.equipment),
                         title: Text(
                           exercise.name,
                           style: theme.textTheme.titleSmall?.copyWith(

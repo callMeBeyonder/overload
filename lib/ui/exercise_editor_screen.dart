@@ -571,8 +571,8 @@ class _ExerciseEditorScreenState extends ConsumerState<ExerciseEditorScreen> {
                           value: equipment,
                           child: Row(
                             children: [
-                              Icon(
-                                equipmentIcon(equipment),
+                              EquipmentGlyph(
+                                equipment: equipment,
                                 size: 18,
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),

@@ -18,18 +18,120 @@ void showErrorSnackBar(BuildContext context, SnackBar snackBar) {
   ScaffoldMessenger.of(context).showSnackBar(snackBar);
 }
 
-IconData equipmentIcon(EquipmentType equipment) {
-  switch (equipment) {
-    case EquipmentType.barbell:
-      return PhosphorIconsRegular.barbell;
-    case EquipmentType.dumbbell:
-      return PhosphorIconsRegular.barbell;
-    case EquipmentType.machine:
-      return PhosphorIconsRegular.faders;
-    case EquipmentType.cable:
-      return PhosphorIconsRegular.lineSegments;
-    case EquipmentType.bodyweight:
-      return PhosphorIconsRegular.personSimple;
+/// Distinct, code-drawn equipment glyphs. The vendored Phosphor subset has no
+/// dumbbell/machine/cable glyphs, so these are painted: a long bar with plates,
+/// a short dumbbell, a weight stack, a cable pulley, and a bodyweight figure.
+class EquipmentGlyph extends StatelessWidget {
+  const EquipmentGlyph({
+    super.key,
+    required this.equipment,
+    this.size = 20,
+    this.color,
+  });
+
+  final EquipmentType equipment;
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final resolved =
+        color ??
+        IconTheme.of(context).color ??
+        Theme.of(context).colorScheme.onSurface;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _EquipmentGlyphPainter(equipment: equipment, color: resolved),
+      ),
+    );
+  }
+}
+
+class _EquipmentGlyphPainter extends CustomPainter {
+  _EquipmentGlyphPainter({required this.equipment, required this.color});
+
+  final EquipmentType equipment;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = size.width / 24;
+    canvas.scale(scale);
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+    final fill = Paint()..color = color;
+
+    switch (equipment) {
+      case EquipmentType.barbell:
+        canvas.drawLine(const Offset(2, 12), const Offset(22, 12), stroke);
+        for (final x in [3.0, 18.0]) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromLTWH(x, 6, 3, 12),
+              const Radius.circular(1.2),
+            ),
+            fill,
+          );
+        }
+        for (final x in [7.0, 14.5]) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromLTWH(x, 8.5, 2.5, 7),
+              const Radius.circular(1),
+            ),
+            fill,
+          );
+        }
+      case EquipmentType.dumbbell:
+        canvas.drawLine(const Offset(7, 12), const Offset(17, 12), stroke);
+        for (final x in [3.0, 17.0]) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromLTWH(x, 5.5, 4, 13),
+              const Radius.circular(1.6),
+            ),
+            fill,
+          );
+        }
+      case EquipmentType.machine:
+        for (var i = 0; i < 3; i++) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromLTWH(4, 4.0 + i * 6, 14, 4),
+              const Radius.circular(1.4),
+            ),
+            fill,
+          );
+        }
+        canvas.drawLine(const Offset(20, 4), const Offset(20, 20), stroke);
+        canvas.drawCircle(const Offset(17, 12), 1.5, fill);
+      case EquipmentType.cable:
+        canvas.drawCircle(const Offset(12, 5), 3, stroke);
+        canvas.drawLine(const Offset(12, 8), const Offset(12, 15), stroke);
+        canvas.drawLine(const Offset(7, 18), const Offset(17, 18), stroke);
+        canvas.drawLine(const Offset(12, 15), const Offset(12, 18), stroke);
+        canvas.drawLine(const Offset(7, 21), const Offset(17, 21), stroke);
+      case EquipmentType.bodyweight:
+        canvas.drawCircle(const Offset(12, 5.5), 2.6, fill);
+        canvas.drawLine(const Offset(12, 8.5), const Offset(12, 15), stroke);
+        canvas.drawLine(
+          const Offset(6.5, 10.5),
+          const Offset(17.5, 10.5),
+          stroke,
+        );
+        canvas.drawLine(const Offset(12, 15), const Offset(8.5, 21.5), stroke);
+        canvas.drawLine(const Offset(12, 15), const Offset(15.5, 21.5), stroke);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _EquipmentGlyphPainter oldDelegate) {
+    return oldDelegate.equipment != equipment || oldDelegate.color != color;
   }
 }
 

@@ -217,6 +217,23 @@ ExerciseMotionKind motionKindFor({
   bool hasAny(List<String> needles) => needles.any(has);
   final muscle = muscleGroup.toLowerCase();
 
+  // Movements with no dedicated pose fall back to the closest figure that is
+  // drawn, so a swing reads as a hinge instead of a standing mannequin.
+  if (hasAny(['kettlebell swing', 'kb swing', 'swing'])) {
+    return ExerciseMotionKind.hinge;
+  }
+  if (hasAny(['farmer', 'carry'])) return ExerciseMotionKind.shrug;
+  if (has('wall sit')) return ExerciseMotionKind.squat;
+  if (has('hollow')) return ExerciseMotionKind.crunch;
+  if (has('bird dog') || has('bird-dog')) return ExerciseMotionKind.deadBug;
+  if (has('sled')) return ExerciseMotionKind.lunge;
+  if (has('box jump')) return ExerciseMotionKind.squat;
+  if (hasAny(['turkish get-up', 'turkish get up', 'get-up', 'get up'])) {
+    return ExerciseMotionKind.lunge;
+  }
+  if (hasAny(['muscle-up', 'muscle up'])) {
+    return ExerciseMotionKind.verticalPull;
+  }
   // Machines and single-joint movements first: their names often also
   // contain a compound keyword ("Leg Extension", "Hanging Knee Raise").
   if (has('hip thrust')) return ExerciseMotionKind.hipThrust;

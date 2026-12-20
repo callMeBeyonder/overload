@@ -3223,8 +3223,8 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
                   color: scheme.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(
-                  equipmentIcon(view.exercise.equipment),
+                child: EquipmentGlyph(
+                  equipment: view.exercise.equipment,
                   size: 19,
                   color: scheme.onSurfaceVariant,
                 ),
@@ -3724,8 +3724,8 @@ class _ReplaceExerciseSheetState extends ConsumerState<_ReplaceExerciseSheet> {
                     color: muscleGroupTint(scheme, exercise.muscleGroup),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Icon(
-                    equipmentIcon(exercise.equipment),
+                  child: EquipmentGlyph(
+                    equipment: exercise.equipment,
                     size: 20,
                     color: scheme.onSurface,
                   ),

@@ -1468,41 +1468,21 @@ class FocusRestView extends StatelessWidget {
                       Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          AnimatedSwitcher(
-                            duration: reduceMotion
-                                ? Duration.zero
-                                : const Duration(milliseconds: 220),
-                            switchInCurve: Curves.easeOutCubic,
-                            switchOutCurve: Curves.easeInCubic,
-                            transitionBuilder: (child, animation) =>
-                                FadeTransition(
-                                  opacity: animation,
-                                  child: SlideTransition(
-                                    position: Tween<Offset>(
-                                      begin: const Offset(0, 0.1),
-                                      end: Offset.zero,
-                                    ).animate(animation),
-                                    child: child,
-                                  ),
-                                ),
-                            child: Text(
-                              formatClock(Duration(seconds: remaining)),
-                              key: ValueKey(remaining),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                // Rest remaining is the one number that must
-                                // be readable at arm's length.
-                                fontFamily: AppTheme.monoFontFamily,
-                                fontSize: 42,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -1.2,
-                                height: 1,
-                                color: accent,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
+                          _RollingClock(
+                            text: formatClock(Duration(seconds: remaining)),
+                            reduceMotion: reduceMotion,
+                            style: TextStyle(
+                              // Rest remaining is the one number that must
+                              // be readable at arm's length.
+                              fontFamily: AppTheme.monoFontFamily,
+                              fontSize: 42,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -1.2,
+                              height: 1,
+                              color: accent,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
                           ),
                           const SizedBox(height: 4),
@@ -1866,9 +1846,7 @@ class _FocusCompletionViewState extends State<FocusCompletionView>
                     Expanded(
                       child: StatTile(
                         label: 'Volume',
-                        value: formatVolume(
-                          widget.volume * reveal(0.22, 0.95),
-                        ),
+                        value: formatVolume(widget.volume * reveal(0.22, 0.95)),
                         icon: PhosphorIconsRegular.chartBar,
                       ),
                     ),
@@ -2226,6 +2204,58 @@ class ReviewBanner extends StatelessWidget {
             ),
             child: const Text('Back'),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Rest clock whose changed digits roll like an odometer instead of the
+/// whole string sliding. Separators (":" and spaces) stay put.
+class _RollingClock extends StatelessWidget {
+  const _RollingClock({
+    required this.text,
+    required this.style,
+    required this.reduceMotion,
+  });
+
+  final String text;
+  final TextStyle style;
+  final bool reduceMotion;
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = reduceMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < text.length; i++)
+            if (text[i] == ':' || text[i] == ' ')
+              Text(text[i], style: style)
+            else
+              AnimatedSwitcher(
+                duration: duration,
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) => ClipRect(
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, 0.8),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: FadeTransition(opacity: animation, child: child),
+                  ),
+                ),
+                child: Text(
+                  text[i],
+                  key: ValueKey('$i-${text[i]}'),
+                  style: style,
+                ),
+              ),
         ],
       ),
     );

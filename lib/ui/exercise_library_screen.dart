@@ -209,7 +209,9 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                 final query = _query.trim().toLowerCase();
                 final muscles =
                     items
-                        .where((exercise) => _showArchived || !exercise.archived)
+                        .where(
+                          (exercise) => _showArchived || !exercise.archived,
+                        )
                         .map((exercise) => exercise.muscleGroup.trim())
                         .where((group) => group.isNotEmpty)
                         .toSet()
@@ -341,8 +343,8 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                                       ),
                                       borderRadius: BorderRadius.circular(8),
                                     ),
-                                    child: Icon(
-                                      equipmentIcon(exercise.equipment),
+                                    child: EquipmentGlyph(
+                                      equipment: exercise.equipment,
                                       size: 20,
                                       color: exercise.archived
                                           ? scheme.onSurfaceVariant
@@ -362,7 +364,9 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                                                 exercise.name,
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
-                                                style: theme.textTheme.titleSmall
+                                                style: theme
+                                                    .textTheme
+                                                    .titleSmall
                                                     ?.copyWith(
                                                       fontWeight:
                                                           FontWeight.w700,
@@ -387,8 +391,7 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                                           'rest ${restLabel(exercise.restSeconds)}',
                                           style: theme.textTheme.bodySmall
                                               ?.copyWith(
-                                                color:
-                                                    scheme.onSurfaceVariant,
+                                                color: scheme.onSurfaceVariant,
                                               ),
                                         ),
                                         // Bodyweight exercises store a 0
@@ -489,7 +492,9 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                           itemCount: muscles.length + 1,
                           separatorBuilder: (_, _) => const SizedBox(width: 8),
                           itemBuilder: (context, index) {
-                            final muscle = index == 0 ? null : muscles[index - 1];
+                            final muscle = index == 0
+                                ? null
+                                : muscles[index - 1];
                             return ConstrainedBox(
                               constraints: const BoxConstraints(minHeight: 40),
                               child: ChoiceChip(

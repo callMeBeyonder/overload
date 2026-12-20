@@ -394,8 +394,8 @@ class _SessionExerciseCard extends StatelessWidget {
                   color: scheme.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(11),
                 ),
-                child: Icon(
-                  equipmentIcon(view.sessionExercise.equipment),
+                child: EquipmentGlyph(
+                  equipment: view.sessionExercise.equipment,
                   size: 18,
                   color: scheme.onSurfaceVariant,
                 ),

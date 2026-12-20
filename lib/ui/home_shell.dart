@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,7 @@ import '../core/phosphor_icons.dart';
 
 import '../core/haptics.dart';
 import '../core/theme.dart';
+import '../data/cloud_backup_runner.dart';
 import '../state/providers.dart';
 import 'active_workout_screen.dart';
 import 'widgets/app_sheet.dart';
@@ -47,6 +50,13 @@ class _HomeShellState extends ConsumerState<HomeShell>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _showChangelog();
       _prewarmTabs();
+      // Checks the auto-backup interval; a no-op most launches.
+      unawaited(
+        runAutoCloudBackup(
+          ref.read(databaseProvider),
+          ref.read(repositoryProvider),
+        ),
+      );
     });
   }
 

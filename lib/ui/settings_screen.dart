@@ -16,6 +16,7 @@ import 'plate_calculator_screen.dart';
 import 'widgets/app_sheet.dart';
 import 'widgets/block_pill.dart';
 import 'widgets/bottom_insets.dart';
+import 'widgets/cloud_backup_sheet.dart';
 import 'widgets/common.dart';
 import 'widgets/skeleton.dart';
 import 'widgets/tactile.dart';
@@ -267,7 +268,7 @@ class SettingsScreen extends ConsumerWidget {
                         title: const Text('Local-first storage'),
                         subtitle: const Text(
                           'Routines, sets and settings live only on this '
-                          'phone. No account, no cloud sync.',
+                          'phone. Cloud backup is optional and encrypted.',
                         ),
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 16,
@@ -284,6 +285,29 @@ class SettingsScreen extends ConsumerWidget {
                         color: theme.colorScheme.outlineVariant,
                       ),
                       const _RestoreTile(),
+                      Divider(
+                        height: 1,
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                      ListTile(
+                        leading: const Icon(PhosphorIconsRegular.tray),
+                        title: const Text('Cloud backup'),
+                        subtitle: const Text(
+                          'Encrypted snapshots on your own Supabase project',
+                        ),
+                        trailing: Icon(
+                          PhosphorIconsRegular.caretRight,
+                          size: 20,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 4,
+                        ),
+                        onTap: () => Navigator.of(context).push<void>(
+                          const CloudBackupSheet().asAppSheetRoute<void>(),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -355,7 +379,7 @@ class SettingsScreen extends ConsumerWidget {
                             LedDot(color: theme.colorScheme.secondary, size: 8),
                             const SizedBox(width: 8),
                             Text(
-                              'LOCAL-FIRST · NO ACCOUNT · NO CLOUD',
+                              'LOCAL-FIRST · NO ACCOUNT · ENCRYPTED BACKUP',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.labelSmall?.copyWith(
@@ -368,10 +392,11 @@ class SettingsScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Everything stays on this phone. No account, no cloud '
-                          'and no manual target entry — your logged sets decide '
-                          'the next load. Barbell weights are plates only; the '
-                          'bar weight is ignored.',
+                          'Your data stays on this phone unless you turn on '
+                          'encrypted cloud backup. No account and no manual '
+                          'target entry — your logged sets decide the next '
+                          'load. Barbell weights are plates only; the bar '
+                          'weight is ignored.',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                             height: 1.5,

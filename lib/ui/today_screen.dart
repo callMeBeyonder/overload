@@ -17,6 +17,7 @@ import 'widgets/app_sheet.dart';
 import 'widgets/auto_explanation_sheet.dart';
 import 'widgets/block_pill.dart';
 import 'widgets/bottom_insets.dart';
+import 'widgets/cloud_backup_sheet.dart';
 import 'widgets/common.dart';
 import 'widgets/focus_controls.dart';
 import 'widgets/horizontal_edge_fade.dart';
@@ -1038,7 +1039,8 @@ class _WelcomeCardState extends ConsumerState<_WelcomeCard> {
             const SizedBox(height: 6),
             Text(
               'Pick a workout, log each set with reps and RIR, and next '
-              'targets update automatically. Everything stays on this phone.',
+              'targets update automatically. Everything stays on your phone, '
+              'with optional encrypted cloud backup.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: scheme.onSurfaceVariant,
                 height: 1.4,
@@ -1046,10 +1048,28 @@ class _WelcomeCardState extends ConsumerState<_WelcomeCard> {
             ),
             Align(
               alignment: Alignment.centerRight,
-              child: TextButton(
-                style: TextButton.styleFrom(minimumSize: const Size(48, 44)),
-                onPressed: _dismiss,
-                child: const Text('Start training'),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 4,
+                children: [
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 44),
+                    ),
+                    onPressed: () => Navigator.of(context).push<void>(
+                      const CloudBackupSheet().asAppSheetRoute<void>(),
+                    ),
+                    child: const Text('Restore from cloud'),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 44),
+                    ),
+                    onPressed: _dismiss,
+                    child: const Text('Start training'),
+                  ),
+                ],
               ),
             ),
           ],

@@ -7,6 +7,7 @@ import '../core/phosphor_icons.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../core/format.dart';
+import '../data/cloud_backup_runner.dart';
 import '../data/repository.dart';
 import '../core/haptics.dart';
 import '../core/notification_service.dart';
@@ -1784,6 +1785,14 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
       Haptics.success();
       ref.read(workoutVersionProvider.notifier).bump();
       await _notifications.cancelRestDone();
+      // A finished workout is a natural checkpoint: the auto-backup runs if
+      // its interval has elapsed.
+      unawaited(
+        runAutoCloudBackup(
+          ref.read(databaseProvider),
+          ref.read(repositoryProvider),
+        ),
+      );
       if (!mounted) return;
       _leaveScreen(true);
     } catch (error) {

@@ -78,6 +78,13 @@ Future<int> restoreBackupJson(AppDatabase db, String source) async {
   if (tables is! Map<String, dynamic>) {
     throw const BackupFormatException('The backup contains no table data.');
   }
+  final version = (decoded['schemaVersion'] as num?)?.toInt();
+  if (version != null && version > db.schemaVersion) {
+    throw BackupFormatException(
+      'This backup was made by a newer Overload (schema v$version). '
+      'Update the app before restoring it.',
+    );
+  }
 
   var restored = 0;
   await db.transaction(() async {

@@ -165,6 +165,9 @@ class GymRepository {
   static const healthLastSyncKey = 'health_last_sync_at';
   static const healthSyncedWeightIdsKey = 'health_synced_weight_ids';
   static const healthSyncedSessionIdsKey = 'health_synced_session_ids';
+  static const cloudBackupHoursKey = 'cloud_backup_interval_hours';
+  static const cloudBackupLastAtKey = 'cloud_backup_last_at';
+  static const cloudBackupLastErrorKey = 'cloud_backup_last_error';
 
   Future<void> initialize() async {
     await seedIfNeeded(db);
@@ -239,6 +242,40 @@ class GymRepository {
 
   Future<void> setOnboardingSeen() async {
     await _setSetting(onboardingSeenKey, 'true');
+  }
+
+  /// Hours between automatic cloud backups: 0 disables them (daily by
+  /// default).
+  Future<int> getCloudBackupAutoHours() async {
+    final raw = await _getSetting(cloudBackupHoursKey);
+    return int.tryParse(raw ?? '') ?? 24;
+  }
+
+  Future<void> setCloudBackupAutoHours(int hours) async {
+    await _setSetting(cloudBackupHoursKey, hours.toString());
+  }
+
+  Future<DateTime?> getCloudBackupLastAt() async {
+    final millis = int.tryParse(await _getSetting(cloudBackupLastAtKey) ?? '');
+    return millis == null ? null : DateTime.fromMillisecondsSinceEpoch(millis);
+  }
+
+  Future<void> setCloudBackupLastAt(DateTime at) async {
+    await _setSetting(cloudBackupLastAtKey, '${at.millisecondsSinceEpoch}');
+  }
+
+  /// The last automatic-backup failure, or null when the last run succeeded.
+  Future<String?> getCloudBackupLastError() async {
+    final raw = await _getSetting(cloudBackupLastErrorKey);
+    return raw == null || raw.isEmpty ? null : raw;
+  }
+
+  Future<void> setCloudBackupLastError(String? message) async {
+    final text = (message ?? '').trim();
+    await _setSetting(
+      cloudBackupLastErrorKey,
+      text.length > 300 ? text.substring(0, 300) : text,
+    );
   }
 
   Future<bool> getHealthConnectEnabled() async {

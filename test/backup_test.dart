@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:overload/data/backup.dart';
@@ -53,5 +55,22 @@ void main() {
     );
 
     expect((await db.select(db.exercises).get()).length, countBefore);
+  });
+
+  test('refuses a backup from a newer schema', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    await GymRepository(db).initialize();
+
+    final json = await buildBackupJson(db);
+    final decoded = jsonDecode(json) as Map<String, dynamic>;
+    decoded['schemaVersion'] = db.schemaVersion + 1;
+
+    await expectLater(
+      restoreBackupJson(db, jsonEncode(decoded)),
+      throwsA(isA<BackupFormatException>()),
+    );
+    // Existing data is untouched.
+    expect((await db.select(db.exercises).get()), isNotEmpty);
   });
 }
